@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useHomeModules } from '@/lib/homeModules';
 import BranchOverviewCard from './BranchOverviewCard.vue';
 import ChecklistPanel from './ChecklistPanel.vue';
-import RearrangePanel from './RearrangePanel.vue';
+import StockActionPanel from './StockActionPanel.vue';
 import MonthlyTargetPanel from './MonthlyTargetPanel.vue';
 import StaffRankingPanel from './StaffRankingPanel.vue';
 import UniversalRankingPanel from './UniversalRankingPanel.vue';
@@ -28,7 +28,7 @@ const page = usePage<{
     branchOverview?: BranchOverview | null;
 }>();
 
-// Tab aktif drpd Index.vue: 'all' = semua modul; selainnya hanya modul berkunci sama (checklist/target/ranking/rearrange/stock).
+// Tab aktif drpd Index.vue: 'all' = semua modul; selainnya hanya modul berkunci sama (checklist/target/ranking/stock_action/stock).
 const props = withDefaults(defineProps<{ tab?: string }>(), { tab: 'all' });
 const shows = (key: string): boolean => props.tab === 'all' || props.tab === key;
 
@@ -63,7 +63,7 @@ function changePeriod(period: string): void {
     <ChecklistPanel v-if="shows('checklist')" />
     <MonthlyTargetPanel v-if="shows('target')" />
     <StaffRankingPanel v-if="shows('ranking')" />
-    <RearrangePanel v-if="shows('rearrange')" />
+    <StockActionPanel v-if="shows('stock_action')" />
     <!-- Modul universal (skop cawangan ditetapkan pentadbir; sesuai utk peranan tanpa cawangan). -->
     <UniversalSummaryPanel v-if="shows('u_summary')" />
     <UniversalTargetPanel v-if="shows('u_target')" />

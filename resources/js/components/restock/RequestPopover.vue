@@ -97,6 +97,11 @@ function pick(hint: SizeHint) {
     }
 }
 
+function close() {
+    reset();
+    open.value = false;
+}
+
 function reset() {
     qty.value = '';
     qtyTouched = false;
@@ -212,7 +217,7 @@ async function submit() {
                 <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
 
                 <div class="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" size="sm" :disabled="submitting" @click="open = false">Batal</Button>
+                    <Button type="button" variant="ghost" size="sm" :disabled="submitting" @click="close()">Batal</Button>
                     <Button type="submit" size="sm" :disabled="submitting">
                         <Spinner v-if="submitting" />
                         Hantar

@@ -20,8 +20,10 @@ class HomeLayout
     public static function defaultKeys(string $role): array
     {
         return match (true) {
-            $role === BranchSection::ROLE => ['hq_directions', 'branch', 'checklist', 'target', 'ranking', 'rearrange', 'stock'],
+            $role === BranchSection::ROLE => ['hq_directions', 'branch', 'checklist', 'target', 'ranking', 'stock_action', 'stock'],
+            $role === 'manager' => ['stock_action'],
             $role === SystemHealthSection::ROLE => ['system_health', 'ceo_alerts', 'ceo_sales'],
+            $role === 'ceo' => ['ceo_sales', 'ceo_finance', 'ceo_alerts', 'stock_action'],
             in_array($role, CeoSectionBase::ROLES, true) => ['ceo_sales', 'ceo_finance', 'ceo_alerts'],
             default => [],
         };
@@ -43,7 +45,9 @@ class HomeLayout
             $default = self::defaultKeys($role);
 
             foreach ($default as $key) {
-                $rows[] = self::row($key, true);
+                // Modul universal (flex) bagi peranan tanpa cawangan (ceo, manager) lalai ke SEMUA cawangan; ketua cawangan = cawangan sendiri.
+                $mode = HomeModules::find($key)['scope'] === HomeModules::SCOPE_FLEX && $role !== BranchSection::ROLE ? HomeModules::MODE_ALL : HomeModules::MODE_OWN;
+                $rows[] = self::row($key, true, $mode);
             }
 
             foreach (array_diff($keys, $default) as $key) {

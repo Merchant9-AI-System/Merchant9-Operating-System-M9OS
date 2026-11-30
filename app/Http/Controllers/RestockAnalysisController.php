@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Enums\JemisysInventoryStatus;
 use App\Models\BranchDemandRequest;
 use App\Models\BranchDemandRequestLine;
-use App\Models\InventoryMirror;
 use App\Models\Jemisys\Category;
 use App\Models\Jemisys\InventoryPiece;
 use App\Models\Jemisys\Store;
@@ -16,8 +15,11 @@ use App\Models\RestockSnapshot;
 use App\Models\RestockVerdictChange;
 use App\Models\StockTransfer;
 use App\Models\User;
+use App\Support\DesignMeta;
+use App\Support\DesignPieces;
 use App\Support\RestockAnalysisCalculator;
 use App\Support\RestockSnapshotQuery;
+use App\Support\RestockSuggester;
 use App\Support\SupplierLookup;
 use Filament\Facades\Filament;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -26,6 +28,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -61,10 +64,10 @@ class RestockAnalysisController extends Controller
     public const DEFAULT_PER_PAGE = 50;
 
     /** Bukan cawangan jualan: tiada butang Request/Transfer di kotak cadangan & tidak disenaraikan sbg sumber/penerima. */
-    public const NON_BRANCH_STORES = ['HQ', 'SECURITY'];
+    public const NON_BRANCH_STORES = RestockSuggester::NON_BRANCH_STORES;
 
     /** Stok minimum (boleh diambil) sebuah cawangan utk dijadikan sumber transfer - 1 piece biasanya stok paparan. */
-    public const MIN_SOURCE_STOCK = 2;
+    public const MIN_SOURCE_STOCK = RestockSuggester::MIN_SOURCE_STOCK;
 
     /** Bilangan design maksimum dlm panel drill-down bucket (disusun Terjual Bulan Ini tertinggi dahulu). */
     public const DESIGNS_LIMIT = 50;
@@ -201,6 +204,11 @@ class RestockAnalysisController extends Controller
             'is_critical' => ['nullable', 'boolean'],
             'remark' => ['nullable', 'string', 'max:255'],
             'qty' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            // Banyak baris sekali gus (sheet /home): satu baris permintaan bagi setiap saiz, masing-masing dengan kuantiti sendiri.
+            'lines' => ['nullable', 'array', 'max:30'],
+            'lines.*.size' => ['nullable', 'string', 'max:100'],
+            'lines.*.weight' => ['nullable', 'string', 'max:20'],
+            'lines.*.qty' => ['nullable', 'integer', 'min:1', 'max:1000'],
         ], [
             'qty.integer' => 'Kuantiti mesti nombor bulat.',
             'qty.min' => 'Kuantiti mesti sekurang-kurangnya 1.',
@@ -233,47 +241,79 @@ class RestockAnalysisController extends Controller
         $size = filled($data['size'] ?? null) ? trim($data['size']) : null;
         $weight = filled($data['weight'] ?? null) ? trim($data['weight']) : null;
 
-        $duplicate = collect($this->activeRequests($code, $storeCode))->contains(
-            fn (array $line) => mb_strtolower((string) $line['size']) === mb_strtolower((string) $size) && (string) $line['weight'] === (string) $weight,
-        );
+        // Baris yang dihantar: `lines` (sheet) atau satu baris daripada size / weight / qty (popover panel Restock Analysis).
+        $items = collect($data['lines'] ?? [])->map(fn (array $line) => [
+            'size' => filled($line['size'] ?? null) ? trim($line['size']) : null,
+            'weight' => filled($line['weight'] ?? null) ? trim($line['weight']) : null,
+            'qty' => (int) ($line['qty'] ?? 1),
+        ])->values();
 
-        if ($duplicate) {
-            return response()->json(['message' => 'Permintaan yang sama untuk design, saiz dan berat ini sudah ada dan masih diproses.'], 422);
+        if ($items->isEmpty()) {
+            $items = collect([['size' => $size, 'weight' => $weight, 'qty' => (int) ($data['qty'] ?? 1)]]);
         }
 
-        $demand = BranchDemandRequest::where('store_code', $store->StoreCode)->latest()->first();
-        $isFirstEver = $demand === null;
+        $lineKey = fn (array $line) => mb_strtolower((string) $line['size']).'|'.(string) $line['weight'];
+        $active = collect($this->activeRequests($code, $storeCode))->map($lineKey)->all();
+        $repeated = $items->map($lineKey)->duplicates()->isNotEmpty();
+        $duplicates = $items->filter(fn (array $item) => in_array($lineKey($item), $active, true))->pluck('size')->map(fn ($s) => $s ?? 'tanpa saiz');
 
-        if ($isFirstEver) {
-            $demand = BranchDemandRequest::create([
-                'store_code' => $store->StoreCode,
-                'submitted_by_name' => Auth::user()->name,
-            ]);
+        if ($repeated) {
+            return response()->json(['message' => 'Saiz yang sama dipilih lebih daripada sekali.'], 422);
         }
 
-        $line = $demand->lines()->create([
-            'internal_code' => $code,
-            'source_type' => BranchDemandRequestLine::SOURCE_CATALOG,
-            'item_desc' => $snapshot->description,
-            'qty_requested' => (int) ($data['qty'] ?? 1),
-            'remark' => filled($data['remark'] ?? null) ? trim($data['remark']) : null,
-            'size' => $size,
-            'weight' => $weight,
-            'category_name' => $this->categoryNames()[$snapshot->category_code] ?? $snapshot->category_code,
-            // Kritikal diutamakan; permintaan "order" (tiada cawangan boleh menyumbang) bermula di peringkat Order.
-            'fulfillment_status' => match (true) {
-                ! empty($data['is_critical']) => BranchDemandRequestLine::FULFILLMENT_STOK_KRITIKAL,
-                ($data['type'] ?? 'request') === 'order' => BranchDemandRequestLine::FULFILLMENT_ORDER,
-                default => BranchDemandRequestLine::FULFILLMENT_REQUESTED,
-            },
-        ]);
+        if ($duplicates->isNotEmpty()) {
+            return response()->json([
+                'message' => $items->count() === 1
+                    ? 'Permintaan yang sama untuk design, saiz dan berat ini sudah ada dan masih diproses.'
+                    : 'Saiz '.$duplicates->implode(', ').' sudah ada permintaan aktif untuk design ini.',
+            ], 422);
+        }
 
-        $demand->notifyReviewers(1, $isFirstEver);
+        $status = match (true) {
+            ! empty($data['is_critical']) => BranchDemandRequestLine::FULFILLMENT_STOK_KRITIKAL,
+            ($data['type'] ?? 'request') === 'order' => BranchDemandRequestLine::FULFILLMENT_ORDER,
+            default => BranchDemandRequestLine::FULFILLMENT_REQUESTED,
+        };
+
+        $categoryName = $this->categoryNames()[$snapshot->category_code] ?? $snapshot->category_code;
+        $remark = filled($data['remark'] ?? null) ? trim($data['remark']) : null;
+
+        [$demand, $isFirstEver, $lines] = DB::transaction(function () use ($store, $items, $code, $snapshot, $remark, $categoryName, $status) {
+            $demand = BranchDemandRequest::where('store_code', $store->StoreCode)->latest()->first();
+            $isFirstEver = $demand === null;
+
+            if ($isFirstEver) {
+                $demand = BranchDemandRequest::create([
+                    'store_code' => $store->StoreCode,
+                    'submitted_by_name' => Auth::user()->name,
+                ]);
+            }
+
+            $lines = $items->map(fn (array $item) => $demand->lines()->create([
+                'internal_code' => $code,
+                'source_type' => BranchDemandRequestLine::SOURCE_CATALOG,
+                'item_desc' => $snapshot->description,
+                'qty_requested' => $item['qty'],
+                'remark' => $remark,
+                'size' => $item['size'],
+                'weight' => $item['weight'],
+                'category_name' => $categoryName,
+                // Kritikal diutamakan; permintaan "order" (tiada cawangan boleh menyumbang) bermula di peringkat Order.
+                'fulfillment_status' => $status,
+            ]));
+
+            return [$demand, $isFirstEver, $lines];
+        });
+
+        $demand->notifyReviewers($lines->count(), $isFirstEver);
 
         return response()->json([
-            'message' => "Permintaan {$demand->request_number} dihantar untuk {$storeCode}.",
+            'message' => $lines->count() > 1
+                ? "{$lines->count()} baris permintaan dihantar untuk {$storeCode} ({$demand->request_number})."
+                : "Permintaan {$demand->request_number} dihantar untuk {$storeCode}.",
             'request_number' => $demand->request_number,
-            'line' => $this->requestLineData($line),
+            'line' => $this->requestLineData($lines->first()),
+            'lines' => $lines->map(fn (BranchDemandRequestLine $line) => $this->requestLineData($line))->values()->all(),
         ], 201);
     }
 
@@ -338,10 +378,15 @@ class RestockAnalysisController extends Controller
             'from_store' => ['required', 'string', 'max:20'],
             'to_store' => ['required', 'string', 'max:20', 'different:from_store'],
             'direction' => ['nullable', 'in:give,request'],
-            'qty' => ['required', 'integer', 'min:1'],
+            'qty' => ['required_without:pieces', 'nullable', 'integer', 'min:1'],
             'size' => ['nullable', 'string', 'max:100'],
             'weight' => ['nullable', 'string', 'max:20'],
             'notes' => ['nullable', 'string', 'max:255'],
+            // Piece dipilih (sheet /home): saiz + berat tepat; kuantiti = jumlah piece.
+            'pieces' => ['nullable', 'array', 'max:30'],
+            'pieces.*.size' => ['required_with:pieces', 'string', 'max:100'],
+            'pieces.*.weight' => ['nullable', 'string', 'max:20'],
+            'pieces.*.qty' => ['required_with:pieces', 'integer', 'min:1'],
         ], [
             'to_store.different' => 'Cawangan penerima mesti berlainan daripada cawangan asal.',
             'qty.required' => 'Kuantiti perlu diisi.',
@@ -386,6 +431,9 @@ class RestockAnalysisController extends Controller
             return response()->json(['message' => "{$to} tidak memerlukan stok tambahan."], 422);
         }
 
+        $pieces = collect($data['pieces'] ?? [])->map(fn (array $p) => ['size' => trim($p['size']), 'weight' => filled($p['weight'] ?? null) ? trim($p['weight']) : null, 'qty' => (int) $p['qty']])->values();
+        $data['qty'] = $pieces->isNotEmpty() ? $pieces->sum('qty') : (int) $data['qty'];
+
         $available = $this->transferableStock($code, $from, $snapshots[$from]->stock);
 
         if ($requesting && $available < self::MIN_SOURCE_STOCK) {
@@ -402,10 +450,21 @@ class RestockAnalysisController extends Controller
         $toStore = Store::whereRaw('TRIM(StoreCode) = ?', [$to])->first();
         abort_if($fromStore === null || $toStore === null, 404);
 
-        $detail = collect([
-            filled($data['size'] ?? null) ? 'Saiz '.trim($data['size']) : null,
-            filled($data['weight'] ?? null) ? 'Berat '.trim($data['weight']).'g' : null,
-        ])->filter()->implode(' | ');
+        // Piece yang dipilih mesti masih ada (bebas, tidak transit / ditempah) di cawangan asal - senarai pada sheet mungkin sudah lapuk.
+        if ($pieces->isNotEmpty()) {
+            $unavailable = DesignPieces::unavailable($code, $from, $pieces->all());
+
+            if ($unavailable !== []) {
+                return response()->json(['message' => 'Piece ini sudah tidak tersedia di '.$from.': '.implode(', ', $unavailable).'. Muat semula senarai dan pilih semula.'], 422);
+            }
+        }
+
+        $detail = $pieces->isNotEmpty()
+            ? 'Saiz '.$pieces->map(fn (array $p) => $p['size'].($p['weight'] !== null ? ' ('.$p['weight'].'g)' : '').($p['qty'] > 1 ? ' x'.$p['qty'] : ''))->implode(', ')
+            : collect([
+                filled($data['size'] ?? null) ? 'Saiz '.trim($data['size']) : null,
+                filled($data['weight'] ?? null) ? 'Berat '.trim($data['weight']).'g' : null,
+            ])->filter()->implode(' | ');
 
         $notes = collect([$detail !== '' ? $detail : null, filled($data['notes'] ?? null) ? trim($data['notes']) : null])->filter()->implode(' - ');
 
@@ -991,47 +1050,19 @@ class RestockAnalysisController extends Controller
      */
     private function imageUrls(Collection $codes): Collection
     {
-        if ($codes->isEmpty()) {
-            return collect();
-        }
-
-        return InventoryMirror::query()
-            ->whereIn('InternalCode', $codes->unique()->values())
-            ->whereNotNull('image_url')
-            ->where('image_url', '!=', '')
-            ->groupBy('InternalCode')
-            ->selectRaw('InternalCode, MAX(image_url) as image_url')
-            ->toBase()
-            ->get()
-            ->mapWithKeys(fn ($row) => [trim((string) $row->InternalCode) => $row->image_url]);
+        return DesignMeta::images($codes);
     }
 
-    /**
-     * Nama ringkas design utk senarai: nickname (merchant9.com / warisan keluarga) dahulu, jika tiada guna DiamondDesc (perihalan JEMiSys).
-     *
-     * @param  Collection<int, string>  $codes
-     * @return Collection<string, string> kod (trim) => nama
-     */
+    /** Nama ringkas design (nickname, jika tiada DiamondDesc) - rujuk DesignMeta. */
     private function nicknames(Collection $codes): Collection
     {
-        if ($codes->isEmpty()) {
-            return collect();
-        }
-
-        return InventoryMirror::query()
-            ->whereIn('InternalCode', $codes->unique()->values())
-            ->groupBy('InternalCode')
-            ->selectRaw('InternalCode, MAX(nickname) as nickname, MAX(DiamondDesc) as diamond_desc')
-            ->toBase()
-            ->get()
-            ->mapWithKeys(fn ($row) => [trim((string) $row->InternalCode) => trim((string) $row->nickname) ?: trim((string) $row->diamond_desc)])
-            ->filter();
+        return DesignMeta::nicknames($codes);
     }
 
     /** @return Collection<string, string> kod kategori (trim) => nama */
     private function categoryNames(): Collection
     {
-        return Category::query()->get()->mapWithKeys(fn ($c) => [trim((string) $c->CategoryCode) => trim((string) $c->Description)]);
+        return DesignMeta::categoryNames();
     }
 
     /**

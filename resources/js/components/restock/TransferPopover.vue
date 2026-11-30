@@ -36,6 +36,9 @@ const props = defineProps<{
     sizesFor: (store: string) => StockedSize[];
 }>();
 
+// `done` = transfer berjaya dicipta (induk memuat semula senarainya).
+const emit = defineEmits<{ done: [] }>();
+
 const open = ref(false);
 const choice = ref('');
 const qty = ref('');
@@ -82,6 +85,11 @@ function pickSize(row: StockedSize) {
     if (weight.value.trim() === '' && row.weight !== '-') {
         weight.value = row.weight;
     }
+}
+
+function close() {
+    reset();
+    open.value = false;
 }
 
 function reset() {
@@ -135,6 +143,7 @@ async function submit() {
         toast.success(data.message);
         open.value = false;
         reset();
+        emit('done');
     } catch {
         error.value = 'Transfer tidak dapat dicipta. Semak sambungan dan cuba lagi.';
     } finally {
@@ -220,7 +229,7 @@ async function submit() {
                 <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
 
                 <div class="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" size="sm" :disabled="submitting" @click="open = false">Batal</Button>
+                    <Button type="button" variant="ghost" size="sm" :disabled="submitting" @click="close()">Batal</Button>
                     <Button type="submit" size="sm" :disabled="submitting">
                         <Spinner v-if="submitting" />
                         {{ isRequest ? 'Hantar request' : 'Cipta transfer' }}

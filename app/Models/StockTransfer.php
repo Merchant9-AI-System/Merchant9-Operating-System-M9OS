@@ -175,6 +175,26 @@ class StockTransfer extends Model
         $this->update($update);
     }
 
+    /**
+     * Tanda diterima TERUS dari Requested (cermin JEMiSys menunjukkan barang sudah dihantar tetapi staf tak sempat menanda In Transit di m9os):
+     * sama seperti menaikkan dua peringkat berturut-turut; `in_transit_at` diisi masa ini kerana masa sebenar penghantaran tidak diketahui.
+     */
+    public function receiveDirectly(string $actor): void
+    {
+        abort_if(
+            ! in_array($this->status, [self::STATUS_REQUESTED, self::STATUS_IN_TRANSIT], true),
+            422,
+            'Transfer ni tak boleh ditanda diterima.'
+        );
+
+        $this->update([
+            'status' => self::STATUS_RECEIVED,
+            'in_transit_at' => $this->in_transit_at ?? now(),
+            'received_by' => $actor,
+            'received_at' => now(),
+        ]);
+    }
+
     public function cancel(): void
     {
         abort_if($this->status === self::STATUS_RECEIVED, 422, 'Transfer yang dah diterima tak boleh dibatalkan.');

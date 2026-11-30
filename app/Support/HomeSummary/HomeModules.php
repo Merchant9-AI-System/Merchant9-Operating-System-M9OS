@@ -49,7 +49,6 @@ class HomeModules
             ['checklist', 'Checklist', 'clipboard-check', self::KIND_PANEL, self::SCOPE_BRANCH, true, 'Daily Checklist cawangan.'],
             ['target', 'Sasaran', 'target', self::KIND_PANEL, self::SCOPE_BRANCH, true, 'Sasaran bulanan RM & gram vs jualan sebenar.'],
             ['ranking', 'Ranking Staf', 'trophy', self::KIND_PANEL, self::SCOPE_BRANCH, true, 'Ranking jualan staf cawangan.'],
-            ['rearrange', 'Status Barang', 'arrow-right-left', self::KIND_PANEL, self::SCOPE_BRANCH, true, 'Design perlu dihantar / diterima antara cawangan.'],
             ['stock', 'Jualan & Stok', 'gem', self::KIND_PANEL, self::SCOPE_BRANCH, true, 'Terlaris dan perlu restock.'],
             ['ceo_sales', 'Jualan Semalam', 'trending-up', self::KIND_SECTION, self::SCOPE_COMPANY, true, 'Jualan, nilai jualan dan hedge semalam (syarikat).'],
             ['ceo_finance', 'Kewangan & Stok Emas', 'landmark', self::KIND_SECTION, self::SCOPE_COMPANY, true, 'Aset, tunai, hutang, Used Gold, physical vs book.'],
@@ -57,6 +56,7 @@ class HomeModules
             // Teknikal: hanya super_admin boleh memasangnya (elemen ke-8 = peranan yang dibenarkan) - rujuk HomeLayout::forUser().
             ['system_health', 'Kesihatan Sistem', 'heart-pulse', self::KIND_SECTION, self::SCOPE_COMPANY, true, 'Segerak JEMiSys, snapshot Restock, job gagal dan baris giliran.', ['super_admin']],
             // Modul universal (skop dipilih pentadbir: cawangan sendiri / semua / cawangan dipilih) - boleh dipakai peranan tanpa cawangan.
+            ['stock_action', 'Tindakan Stok', 'package-check', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Design yang perlu transfer, order atau diberi (cadangan) serta transfer berjalan - approve, reject, received.'],
             ['u_summary', 'Ringkasan Cawangan', 'building', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Jualan & buyback semalam, permintaan stok dan transit - satu baris setiap cawangan.'],
             ['u_target', 'Sasaran Cawangan', 'crosshair', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Sasaran bulanan vs jualan sebenar bagi setiap cawangan.'],
             ['u_ranking', 'Ranking Staf (Cawangan)', 'users', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Ranking jualan staf merentas cawangan.'],

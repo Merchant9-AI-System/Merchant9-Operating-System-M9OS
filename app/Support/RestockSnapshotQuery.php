@@ -56,17 +56,28 @@ class RestockSnapshotQuery
         }
 
         if ($filters['new'] && $withVerdict) {
-            $latest = static::latestChangeAt();
-
-            $query->whereExists(fn ($sub) => $sub->select(DB::raw(1))
-                ->from('restock_verdict_changes as c')
-                ->whereColumn('c.internal_code', 'restock_snapshots.internal_code')
-                ->whereColumn('c.store_code', 'restock_snapshots.store_code')
-                ->whereColumn('c.to_verdict', 'restock_snapshots.verdict')
-                ->where('c.changed_at', $latest ?? '1970-01-01'));
+            static::applyNew($query);
         }
 
         return $query;
+    }
+
+    /**
+     * Hanya baris yang Cadangannya baharu bertukar pada snapshot terkini (restock_verdict_changes).
+     *
+     * @param  Builder<RestockSnapshot>  $query
+     * @return Builder<RestockSnapshot>
+     */
+    public static function applyNew(Builder $query): Builder
+    {
+        $latest = static::latestChangeAt();
+
+        return $query->whereExists(fn ($sub) => $sub->select(DB::raw(1))
+            ->from('restock_verdict_changes as c')
+            ->whereColumn('c.internal_code', 'restock_snapshots.internal_code')
+            ->whereColumn('c.store_code', 'restock_snapshots.store_code')
+            ->whereColumn('c.to_verdict', 'restock_snapshots.verdict')
+            ->where('c.changed_at', $latest ?? '1970-01-01'));
     }
 
     /**

@@ -11,8 +11,8 @@ use App\Support\HomeSummary\HomeModules;
 use App\Support\HomeSummary\HomeSummary;
 use App\Support\HomeSummary\HqDirectionFeed;
 use App\Support\HomeSummary\MonthlyTargetFeed;
-use App\Support\HomeSummary\RearrangeFeed;
 use App\Support\HomeSummary\StaffRankingFeed;
+use App\Support\HomeSummary\StockActionFeed;
 use App\Support\HomeSummary\StoreScope;
 use App\Support\HomeSummary\UniversalRankingFeed;
 use App\Support\HomeSummary\UniversalSummaryFeed;
@@ -30,7 +30,7 @@ use Inertia\Response;
  */
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, RearrangeFeed $rearrange, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking): Response|RedirectResponse
+    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking, StockActionFeed $stockAction): Response|RedirectResponse
     {
         $user = $request->user();
 
@@ -88,14 +88,14 @@ class HomeController extends Controller
             // Ranking jualan staf cawangan ini (bulan ini / bulan lepas via ?ranking_period=) - rujuk StaffRankingFeed.
             'rankingPeriod' => $rankingPeriod,
             'staffRanking' => $has('ranking') ? Inertia::defer(fn () => $ranking->forStore($store, $rankingPeriod), 'staff-ranking') : null,
-            // Transfer yg cawangan ini perlu hantar / bakal terima, disemak silang dgn cermin JEMiSys - rujuk RearrangeFeed.
-            'rearrange' => $has('rearrange') ? Inertia::defer(fn () => $rearrange->forStore($store), 'rearrange') : null,
             // Daily Checklist cawangan ini (hari ini, waktu Malaysia) - rujuk ChecklistFeed.
             // Modul universal (skop cawangan ditetapkan pentadbir): ringkasan, sasaran dan ranking staf banyak cawangan.
             'universalSummary' => $has('u_summary') ? Inertia::defer(fn () => $uSummary->forStores($storesOf('u_summary')), 'u-summary') : null,
             'universalTarget' => $has('u_target') ? Inertia::defer(fn () => $uTarget->forStores($storesOf('u_target')), 'u-target') : null,
             'universalRanking' => $has('u_ranking') ? Inertia::defer(fn () => $uRanking->forStores($storesOf('u_ranking'), $rankingPeriod), 'u-ranking') : null,
             'universalStock' => $has('u_stock') ? Inertia::defer(fn () => $insights->overviewFor(StoreScope::stores($storesOf('u_stock')), $period) + ['scope_label' => StoreScope::label($storesOf('u_stock'))], 'u-stock') : null,
+            // Design yang perlu tindakan (transfer / order) + transfer berjalan, 10 setiap halaman via ?stock_action_page=, ditapis pintasan via ?stock_action_preset= - rujuk StockActionFeed.
+            'stockAction' => $has('stock_action') ? Inertia::defer(fn () => $stockAction->forStores($storesOf('stock_action'), max(1, (int) $request->query('stock_action_page', 1)), $user, is_string($request->query('stock_action_preset')) ? $request->query('stock_action_preset') : null), 'stock-action') : null,
             'checklist' => $has('checklist') ? Inertia::defer(fn () => $checklist->forStore($store), 'checklist') : null,
         ]);
     }

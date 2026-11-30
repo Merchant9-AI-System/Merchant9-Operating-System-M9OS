@@ -4,9 +4,10 @@ use App\Http\Controllers\BackOfficeActionsController;
 use App\Http\Controllers\BranchDemandEntryController;
 use App\Http\Controllers\BranchTargetController;
 use App\Http\Controllers\ChecklistToggleController;
-use App\Http\Controllers\DesignImagesController;
 use App\Http\Controllers\ExpenseClaimController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\HomeStockPiecesController;
+use App\Http\Controllers\HomeStockTransferController;
 use App\Http\Controllers\HqDirectionAcknowledgeController;
 use App\Http\Controllers\JobsheetLookupController;
 use App\Http\Controllers\ProductImagesController;
@@ -33,14 +34,19 @@ Route::middleware('auth')->group(function () {
     // Ringkasan semalam ikut peranan - halaman pertama selepas log masuk (rujuk HomeController).
     Route::get('/home', HomeController::class)->name('home');
 
-    // Imej design utk senarai /home (dimuatkan lazy bila baris kelihatan) - rujuk DesignImagesController.
-    Route::get('/home/design-images', DesignImagesController::class)->name('home.design-images');
-
     // Ketua cawangan menanda arahan HQ sebagai "Faham" (rujuk HqDirectionAcknowledgeController).
     Route::post('/hq-directions/{direction}/acknowledge', HqDirectionAcknowledgeController::class)->name('hq-directions.acknowledge');
 
     // Ketua cawangan menetapkan/mengemas kini sasaran jualan bulan semasa cawangan sendiri (rujuk BranchTargetController).
     Route::post('/branch-targets', BranchTargetController::class)->name('branch-targets.store');
+    // Seksyen "Tindakan Stok": approve/received (naikkan status) & reject (batal) transfer - rujuk HomeStockTransferController.
+    Route::post('/home/stock-transfers/{transfer}/advance', [HomeStockTransferController::class, 'advance'])->middleware('throttle:60,1')->name('home.stock-transfers.advance');
+    Route::post('/home/stock-transfers/{transfer}/receive', [HomeStockTransferController::class, 'receive'])->middleware('throttle:60,1')->name('home.stock-transfers.receive');
+    Route::post('/home/stock-transfers/bulk', [HomeStockTransferController::class, 'bulk'])->middleware('throttle:20,1')->name('home.stock-transfers.bulk');
+    Route::post('/home/stock-transfers/{transfer}/cancel', [HomeStockTransferController::class, 'cancel'])->middleware('throttle:60,1')->name('home.stock-transfers.cancel');
+
+    // Piece sebuah design (saiz + berat) untuk sheet Request / Order / Transfer - rujuk HomeStockPiecesController.
+    Route::get('/home/stock-action/pieces', HomeStockPiecesController::class)->middleware('throttle:60,1')->name('home.stock-action.pieces');
 
     // Ketua cawangan menanda/menyahtanda item Daily Checklist hari ini (rujuk ChecklistToggleController).
     Route::post('/checklist/{item}', ChecklistToggleController::class)->name('checklist.toggle');

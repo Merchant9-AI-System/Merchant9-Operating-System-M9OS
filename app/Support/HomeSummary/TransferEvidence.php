@@ -3,14 +3,14 @@
 namespace App\Support\HomeSummary;
 
 use App\Enums\JemisysInventoryStatus;
-use App\Models\InventoryMirror;
 use App\Models\Jemisys\InventoryPiece;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Bukti dlm cermin JEMiSys utk TransferReconciler (satu set query berkumpul utk semua design sekali): keping yg
- * diterima di destinasi, keping berstatus Transit, stok sedia ada di satu cawangan, dan imej design. Hanya memilih
- * lajur yg diperlukan (jadual cermin lebar; imej diambil melalui indeks meliputi - rujuk BranchSalesInsights).
+ * diterima di destinasi dan keping berstatus Transit (termasuk yg menuju cawangan tanpa rekod transfer m9os). Hanya memilih
+ * lajur yg diperlukan (jadual cermin lebar).
  */
 class TransferEvidence
 {
@@ -63,90 +63,27 @@ class TransferEvidence
     }
 
     /**
-     * SEMUA keping berstatus Transit yg menuju satu cawangan (cermin), dikumpul ikut design & cawangan asal - termasuk
-     * yg tiada transfer m9os (cth. penghantaran HQ terus di JEMiSys).
+     * Keping berstatus Transit yg menuju mana-mana cawangan dalam senarai (satu pertanyaan), dikumpul ikut design, asal & destinasi.
      *
-     * @return array<int, array{code: string, from: string, qty: int, desc: string|null}>
+     * @param  array<int, string>  $stores
+     * @return array<int, array{code: string, from: string, to: string, qty: int, desc: string|null}>
      */
-    public function transitTo(string $store): array
+    public function transitToStores(array $stores): array
     {
+        $stores = array_values(array_unique(array_map(fn (string $s) => strtoupper(trim($s)), $stores)));
+
+        if ($stores === []) {
+            return [];
+        }
+
         return InventoryPiece::query()->realVendor()
             ->where('Status', JemisysInventoryStatus::Transit->value)
-            ->whereRaw('UPPER(RTRIM(TransferToStore)) = ?', [strtoupper(trim($store))])
-            ->selectRaw('RTRIM(InternalCode) AS code, UPPER(RTRIM(StoreCode)) AS from_store, COUNT(*) AS n, MAX(Description) AS description')
-            ->groupByRaw('RTRIM(InternalCode), UPPER(RTRIM(StoreCode))')
+            ->whereIn(DB::raw('UPPER(RTRIM(TransferToStore))'), $stores)
+            ->selectRaw('RTRIM(InternalCode) AS code, UPPER(RTRIM(StoreCode)) AS from_store, UPPER(RTRIM(TransferToStore)) AS to_store, COUNT(*) AS n, MAX(Description) AS description')
+            ->groupByRaw('RTRIM(InternalCode), UPPER(RTRIM(StoreCode)), UPPER(RTRIM(TransferToStore))')
             ->toBase()
             ->get()
-            ->map(fn ($r) => ['code' => (string) $r->code, 'from' => (string) $r->from_store, 'qty' => (int) $r->n, 'desc' => filled($r->description) ? (string) $r->description : null])
-            ->all();
-    }
-
-    /**
-     * Stok sedia ada (QtyOnHand tolak keping Transit/Loan Transit yg sudah keluar secara fizikal) di SATU cawangan.
-     *
-     * @param  array<int, string>  $codes
-     * @return array<string, int> kod design => bilangan
-     */
-    public function availableAt(string $store, array $codes): array
-    {
-        if ($codes === []) {
-            return [];
-        }
-
-        $store = strtoupper(trim($store));
-
-        $onHand = InventoryPiece::query()->realVendor()
-            ->whereIn('InternalCode', $codes)
-            ->whereRaw('UPPER(RTRIM(StoreCode)) = ?', [$store])
-            ->selectRaw('RTRIM(InternalCode) AS code, SUM(QtyOnHand) AS qty')
-            ->groupByRaw('RTRIM(InternalCode)')
-            ->toBase()
-            ->get()
-            ->pluck('qty', 'code');
-
-        $inFlight = InventoryPiece::query()->realVendor()
-            ->whereIn('Status', [
-                JemisysInventoryStatus::Transit->value,
-                JemisysInventoryStatus::LoanTransit->value,
-                JemisysInventoryStatus::LoanReturnTransit->value,
-            ])
-            ->whereIn('InternalCode', $codes)
-            ->whereRaw('UPPER(RTRIM(StoreCode)) = ?', [$store])
-            ->selectRaw('RTRIM(InternalCode) AS code, COUNT(*) AS n')
-            ->groupByRaw('RTRIM(InternalCode)')
-            ->toBase()
-            ->get()
-            ->pluck('n', 'code');
-
-        $result = [];
-
-        foreach ($onHand as $code => $qty) {
-            $result[(string) $code] = max((int) $qty - (int) ($inFlight[$code] ?? 0), 0);
-        }
-
-        return $result;
-    }
-
-    /**
-     * @param  array<int, string>  $codes
-     * @return array<string, string> kod design => URL imej (hanya yg ada)
-     */
-    public function images(array $codes): array
-    {
-        if ($codes === []) {
-            return [];
-        }
-
-        return InventoryMirror::query()
-            ->whereIn('InternalCode', $codes)
-            ->whereNotNull('image_url')
-            ->where('image_url', '<>', '')
-            ->selectRaw('RTRIM(InternalCode) AS code, MAX(image_url) AS image_url')
-            ->groupByRaw('RTRIM(InternalCode)')
-            ->toBase()
-            ->get()
-            ->pluck('image_url', 'code')
-            ->map(fn ($url) => (string) $url)
+            ->map(fn ($r) => ['code' => (string) $r->code, 'from' => (string) $r->from_store, 'to' => (string) $r->to_store, 'qty' => (int) $r->n, 'desc' => filled($r->description) ? (string) $r->description : null])
             ->all();
     }
 }

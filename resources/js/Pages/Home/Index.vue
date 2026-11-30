@@ -19,6 +19,7 @@ import {
     Landmark,
     LayoutGrid,
     ListChecks,
+    PackageCheck,
     Lock,
     Recycle,
     RefreshCw,
@@ -204,6 +205,7 @@ const ICON_BY_NAME: Record<string, Component> = {
     crosshair: Crosshair,
     users: Users,
     'heart-pulse': HeartPulse,
+    'package-check': PackageCheck,
 };
 
 // Modul terpasang utk pengguna (susun atur per peranan, urutan = urutan paparan) - tab dan urutan panel dibina drpd ini.
