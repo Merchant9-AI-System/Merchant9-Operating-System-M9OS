@@ -65,7 +65,9 @@ class SyncJemisysYear extends Command
         }
 
         if (Cache::has(SyncJemisysMirrors::CACHE_KEY_SYNCING)) {
-            $this->error('Segerak JEMiSys lain sedang berjalan (bermula '.Cache::get(SyncJemisysMirrors::CACHE_KEY_SYNCING).'). Cuba semula selepas ia siap.');
+            // Nilai flag JANGAN dicetak: job lain menyimpannya sbg objek Carbon & config/cache.php `serializable_classes` = false,
+            // jadi ia dibaca semula sbg __PHP_Incomplete_Class (tak boleh jadi string -> Error, bukan mesej ini).
+            $this->error('Segerak JEMiSys lain sedang berjalan, atau flag ketinggalan drpd larian yg terbunuh (flag luput sendiri 1 jam selepas job bermula). Cuba semula kemudian.');
 
             return self::FAILURE;
         }
@@ -76,8 +78,10 @@ class SyncJemisysYear extends Command
             'to' => CarbonImmutable::create($year + 1, 1, 1, 0, 0, 0),
         ];
 
-        // Nilai cache = masa mula - kad "Kesihatan Sistem" di /home papar "Sedang berjalan" & scheduler 08:40 nampak flag ni.
-        Cache::put(SyncJemisysMirrors::CACHE_KEY_SYNCING, now(), now()->addHours(3));
+        // Nilai cache = masa mula sbg STRING (bukan Carbon) - `serializable_classes` = false menjadikan Carbon dibaca semula
+        // sbg __PHP_Incomplete_Class; SystemHealthSection (Carbon::parse) boleh baca string terus. Kad "Kesihatan Sistem" di
+        // /home papar "Sedang berjalan" & scheduler 08:40 nampak flag ni.
+        Cache::put(SyncJemisysMirrors::CACHE_KEY_SYNCING, now()->toIso8601String(), now()->addHours(3));
 
         $start = microtime(true);
 

@@ -61,7 +61,15 @@ class SystemHealthSection implements SummarySection
     private static function syncItem(): array
     {
         if (Cache::has(SyncJemisysMirrors::CACHE_KEY_SYNCING)) {
-            return ['key' => 'sync', 'label' => 'Segerak JEMiSys', 'value' => 'Sedang berjalan', 'hint' => 'Segerak mirror bermula '.self::ago(Cache::get(SyncJemisysMirrors::CACHE_KEY_SYNCING)).'.', 'tone' => 'default'];
+            $startedAt = Cache::get(SyncJemisysMirrors::CACHE_KEY_SYNCING);
+
+            // `serializable_classes` = false (config/cache.php): flag yg disimpan sbg objek Carbon dibaca semula sbg
+            // __PHP_Incomplete_Class - bukan masa yg boleh di-parse, jadi papar tanpa "bermula ..." drpd ralat.
+            $hint = $startedAt instanceof \DateTimeInterface || is_string($startedAt)
+                ? 'Segerak mirror bermula '.self::ago($startedAt).'.'
+                : 'Segerak mirror sedang berjalan.';
+
+            return ['key' => 'sync', 'label' => 'Segerak JEMiSys', 'value' => 'Sedang berjalan', 'hint' => $hint, 'tone' => 'default'];
         }
 
         // Jadual cermin kedai kecil (puluhan baris) dan disegerak dalam larian yang sama dgn inventori - MAX() inventori (500k+ baris) terlalu berat.
