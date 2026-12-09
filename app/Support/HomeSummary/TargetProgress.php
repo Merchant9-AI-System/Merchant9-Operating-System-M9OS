@@ -42,6 +42,69 @@ class TargetProgress
         ];
     }
 
+    /**
+     * Pecahan sasaran bulanan kepada MINGGU ini dan HARI (semalam), secara DINAMIK ikut baki:
+     * sasaran sesuatu tempoh = baki sasaran bulan pada awal tempoh itu / baki hari bulan pada awal tempoh x bilangan hari tempoh.
+     * Jadi hari/minggu yang ketinggalan menaikkan sasaran tempoh berikutnya (selari dgn "Perlu sehari" bulanan).
+     * Minggu = Isnin-Ahad, dipotong pada sempadan bulan. Null bila bulan sudah tamat (tiada hari tinggal).
+     *
+     * @param  array{rm: float, grams: float}  $target
+     * @param  array<int, array{rm: float, grams: float}>  $actualByDay  hari dlm bulan (1-31) => jualan hari itu
+     * @return array{week: array<string, mixed>, day: array<string, mixed>|null}|null
+     */
+    public static function periods(array $target, array $actualByDay, Carbon $monthStart, Carbon $through): ?array
+    {
+        $monthStart = $monthStart->copy()->startOfMonth();
+        $daysInMonth = $monthStart->daysInMonth;
+        $monthEnd = $monthStart->copy()->endOfMonth()->startOfDay();
+        $through = $through->copy()->startOfDay();
+
+        if ($through->gte($monthEnd)) {
+            return null;
+        }
+
+        $lastDay = $through->lt($monthStart) ? 0 : $through->day;   // hari lengkap terakhir (0 = belum ada)
+        $today = $lastDay + 1;
+        $weekday = $monthStart->copy()->addDays($today - 1)->dayOfWeekIso;
+        $weekStart = max($today - ($weekday - 1), 1);
+        $weekEnd = min($today + (7 - $weekday), $daysInMonth);
+        $weekDays = $weekEnd - $weekStart + 1;
+        $weekElapsed = max($lastDay - $weekStart + 1, 0);
+
+        $sum = static fn (string $key, int $fromDay, int $toDay): float => (float) collect($actualByDay)
+            ->filter(fn ($row, $day) => $day >= $fromDay && $day <= $toDay)
+            ->sum($key);
+
+        $result = ['week' => [
+            'label' => self::rangeLabel($monthStart, $weekStart, $weekEnd),
+            'days' => $weekDays,
+            'days_elapsed' => $weekElapsed,
+            'days_left' => $weekDays - $weekElapsed,
+        ], 'day' => null];
+
+        foreach (['rm', 'grams'] as $key) {
+            $weekTarget = max((float) $target[$key] - $sum($key, 1, $weekStart - 1), 0.0) / ($daysInMonth - $weekStart + 1) * $weekDays;
+            $result['week'][$key] = self::metric($weekTarget, $sum($key, $weekStart, $lastDay), $weekElapsed, $weekDays - $weekElapsed, $weekDays);
+        }
+
+        if ($lastDay >= 1) {
+            $result['day'] = ['label' => $monthStart->copy()->addDays($lastDay - 1)->locale('ms')->translatedFormat('l, d/m/Y')];
+
+            foreach (['rm', 'grams'] as $key) {
+                $dayTarget = max((float) $target[$key] - $sum($key, 1, $lastDay - 1), 0.0) / ($daysInMonth - $lastDay + 1);
+                $result['day'][$key] = self::metric($dayTarget, $sum($key, $lastDay, $lastDay), 1, 0, 1)
+                    + ['today_target' => round(max((float) $target[$key] - $sum($key, 1, $lastDay), 0.0) / ($daysInMonth - $lastDay), 2)];
+            }
+        }
+
+        return $result;
+    }
+
+    private static function rangeLabel(Carbon $monthStart, int $fromDay, int $toDay): string
+    {
+        return $monthStart->copy()->addDays($fromDay - 1)->format('d/m').' - '.$monthStart->copy()->addDays($toDay - 1)->format('d/m');
+    }
+
     /** @return array<string, float|bool|null> */
     private static function metric(float $target, float $actual, int $elapsed, int $left, int $daysInMonth): array
     {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import { ChevronLeft, ChevronRight, PackageCheck } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import ImagePreview from '@/components/ImagePreview.vue';
 import BlurFade from '@/components/inspira/BlurFade.vue';
@@ -16,6 +16,13 @@ import { csrfHeaders } from '@/lib/csrf';
 import { useHomeModules } from '@/lib/homeModules';
 import { cn } from '@/lib/utils';
 import StockActionSheet from './StockActionSheet.vue';
+import StockBadgeHint from './StockBadgeHint.vue';
+
+interface BadgeHint {
+    title: string;
+    body: string;
+    tip?: string | null;
+}
 
 // Tindakan Stok (rujuk App\Support\HomeSummary\StockActionFeed), empat tab: Cadangan tindakan (design yang perlu transfer keluar / minta transfer /
 // order, 10 sehalaman), Perlu dihantar, Akan diterima dan Lapuk (transfer berjalan dengan butang approve / reject / received; senarai Akan diterima
@@ -105,6 +112,11 @@ const busyId = ref<number | string | null>(null);
 // Pilihan pukal (id transfer m9os pada tab semasa sahaja; baris tanpa rekod m9os tiada butang jadi tidak boleh dipilih).
 const selected = ref<number[]>([]);
 
+// Transfer yang baru berjaya diproses: disembunyikan serta-merta di pelayar sementara data sebenar dimuat semula di latar belakang
+// (muat semula penuh perlahan kerana menyemak silang cermin JEMiSys). Dikosongkan selepas data baharu tiba.
+const handledIds = ref<(number | string)[]>([]);
+const isHandled = (t: RunningTransfer): boolean => handledIds.value.includes(t.id);
+
 // Tab lalai = yang ada kerja: perlu dihantar dahulu, kemudian akan diterima, kemudian cadangan. Pilihan pengguna dikekalkan selepas muat semula.
 const tab = ref<TabKey | null>(null);
 const activeTab = computed<TabKey>(() => {
@@ -128,11 +140,13 @@ const activeTab = computed<TabKey>(() => {
 const tabs = computed(() => {
     const d = data.value;
 
+    const left = (key: 'send' | 'receive' | 'stale') => Math.max((d?.[`${key}_total`] ?? 0) - (d?.[key].filter(isHandled).length ?? 0), 0);
+
     return [
         { key: 'suggest' as TabKey, title: 'Cadangan tindakan', count: d?.total ?? 0, sub: 'transfer, minta atau order' },
-        { key: 'send' as TabKey, title: 'Perlu dihantar', count: d?.send_total ?? 0, sub: 'cawangan ini penghantar' },
-        { key: 'receive' as TabKey, title: 'Akan diterima', count: d?.receive_total ?? 0, sub: 'termasuk daripada HQ' },
-        { key: 'stale' as TabKey, title: 'Lapuk', count: d?.stale_total ?? 0, sub: '>14 hari tiada bukti' },
+        { key: 'send' as TabKey, title: 'Perlu dihantar', count: left('send'), sub: 'cawangan ini penghantar' },
+        { key: 'receive' as TabKey, title: 'Akan diterima', count: left('receive'), sub: 'termasuk daripada HQ' },
+        { key: 'stale' as TabKey, title: 'Lapuk', count: left('stale'), sub: '>14 hari tiada bukti' },
     ];
 });
 
@@ -155,7 +169,7 @@ function goToTransferPage(target: number): void {
 const transferList = computed<RunningTransfer[]>(() => {
     const d = data.value;
 
-    return !d || activeTab.value === 'suggest' ? [] : d[activeTab.value];
+    return !d || activeTab.value === 'suggest' ? [] : d[activeTab.value].filter((t) => !isHandled(t));
 });
 
 const transferLastPage = computed(() => Math.max(1, Math.ceil(transferList.value.length / TRANSFER_PER_PAGE)));
@@ -165,7 +179,7 @@ const visibleTransfers = computed<RunningTransfer[]>(() => transferList.value.sl
 const transferTotal = computed(() => {
     const d = data.value;
 
-    return !d || activeTab.value === 'suggest' ? 0 : d[`${activeTab.value}_total` as 'send_total' | 'receive_total' | 'stale_total'];
+    return !d || activeTab.value === 'suggest' ? 0 : Math.max(d[`${activeTab.value}_total` as 'send_total' | 'receive_total' | 'stale_total'] - d[activeTab.value].filter(isHandled).length, 0);
 });
 
 type BulkAction = 'approve' | 'receive' | 'reject';
@@ -203,23 +217,26 @@ function toggleAll(on: boolean): void {
 const BULK: Record<BulkAction, { label: string; title: string; confirm: string; destructive: boolean; describe: string }> = {
     approve: { label: 'Approve', title: 'Luluskan transfer terpilih?', confirm: 'Ya, luluskan', destructive: false, describe: 'Status setiap transfer akan dikemas kini kepada In Transit (barang dihantar).' },
     receive: { label: 'Received', title: 'Tanda sudah diterima?', confirm: 'Ya, sudah diterima', destructive: false, describe: 'Pastikan semua piece sudah sampai. Setiap transfer akan ditanda Received.' },
-    reject: { label: 'Reject', title: 'Batalkan transfer terpilih?', confirm: 'Ya, batalkan', destructive: true, describe: 'Transfer akan dibatalkan dan tidak boleh dipulihkan. Ia tidak menarik balik penghantaran yang sudah dibuat di JEMiSys.' },
+    reject: { label: 'Cancel', title: 'Batalkan transfer terpilih?', confirm: 'Ya, batalkan', destructive: true, describe: 'Transfer akan dibatalkan dan tidak boleh dipulihkan. Ia tidak menarik balik penghantaran yang sudah dibuat di JEMiSys.' },
 };
 
 const bulkPending = ref<BulkAction | null>(null);
 const bulkBusy = ref(false);
-const bulkDialogOpen = computed({
-    get: () => bulkPending.value !== null,
-    set: (open: boolean) => {
-        if (!open) {
-            bulkPending.value = null;
-        }
-    },
+// Buka/tutup dialog dipisahkan drpd `bulkPending`: AlertDialogAction menutup dialog SEBELUM pengendali @click kita berjalan, jadi jika
+// penutupan terus mengosongkan `bulkPending`, runBulk() membacanya sebagai null dan tiada apa berlaku. `bulkPending` dikosongkan
+// selepas itu (watch di bawah - berjalan selepas pengendali klik selesai).
+const bulkDialogOpen = ref(false);
+
+watch(bulkDialogOpen, (open) => {
+    if (!open) {
+        bulkPending.value = null;
+    }
 });
 
 function askBulk(action: BulkAction): void {
     if (!bulkBusy.value && busyId.value === null && bulkEligible.value[action].length > 0) {
         bulkPending.value = action;
+        bulkDialogOpen.value = true;
     }
 }
 
@@ -251,7 +268,10 @@ async function runBulk(): Promise<void> {
             return;
         }
 
-        const failures = (body.results as { number: string | null; ok: boolean; message: string }[]).filter((r) => !r.ok);
+        const results = body.results as { id: number; number: string | null; ok: boolean; message: string }[];
+        const failures = results.filter((r) => !r.ok);
+
+        handledIds.value = [...handledIds.value, ...results.filter((r) => r.ok).map((r) => r.id)];
 
         if (failures.length === 0) {
             toast.success(body.message);
@@ -263,7 +283,7 @@ async function runBulk(): Promise<void> {
     } finally {
         bulkBusy.value = false;
         selected.value = [];
-        refresh();
+        refresh(true);
     }
 }
 
@@ -320,8 +340,16 @@ function visitFeed(query: Record<string, unknown>): void {
     });
 }
 
-function refresh(): void {
-    router.reload({ only: ['stockAction'], onStart: () => (loading.value = true), onFinish: () => (loading.value = false) });
+// `silent` = muat semula di latar belakang tanpa menyuramkan senarai (selepas tindakan butang; baris sudah dikemas kini di pelayar).
+function refresh(silent = false): void {
+    router.reload({
+        only: ['stockAction'],
+        onStart: () => (loading.value = !silent),
+        onFinish: () => {
+            loading.value = false;
+            handledIds.value = [];
+        },
+    });
 }
 
 // Approve / received / reject sebuah transfer - SETIAP tindakan disahkan dahulu melalui AlertDialog (tindakan mengubah status transfer).
@@ -353,18 +381,19 @@ const ACTIONS: Record<ActionKey, { path: string; title: string; confirm: string;
 
 // Tindakan yang menunggu pengesahan (null = dialog tertutup).
 const pending = ref<{ transfer: RunningTransfer; action: ActionKey } | null>(null);
-const dialogOpen = computed({
-    get: () => pending.value !== null,
-    set: (open: boolean) => {
-        if (!open) {
-            pending.value = null;
-        }
-    },
+// Sama spt `bulkDialogOpen`: dialog ditutup oleh AlertDialogAction SEBELUM confirmPending() berjalan - jangan kosongkan `pending` serta-merta.
+const dialogOpen = ref(false);
+
+watch(dialogOpen, (open) => {
+    if (!open) {
+        pending.value = null;
+    }
 });
 
 function ask(transfer: RunningTransfer, action: ActionKey): void {
     if (busyId.value === null) {
         pending.value = { transfer, action };
+        dialogOpen.value = true;
     }
 }
 
@@ -399,13 +428,14 @@ async function act(transfer: RunningTransfer & { id: number }, action: ActionKey
             toast.error(body?.message ?? (response.status === 403 ? 'Anda tidak dibenarkan melakukan tindakan ini.' : 'Tindakan gagal. Cuba lagi.'));
         } else {
             toast.success(body.message);
+            handledIds.value = [...handledIds.value, transfer.id];
         }
     } catch {
         toast.error('Tindakan gagal. Semak sambungan dan cuba lagi.');
     } finally {
         busyId.value = null;
         selected.value = [];
-        refresh();
+        refresh(true);
     }
 }
 
@@ -420,6 +450,71 @@ const EVIDENCE_CLASS: Record<string, string> = {
     sebahagian: 'bg-[var(--h-warn)]/20 text-[var(--h-warn)]',
     belum: 'bg-[var(--h-line)] text-[var(--h-soft)]',
 };
+
+// Penerangan hover card bagi lencana pada baris transfer.
+function statusHint(t: RunningTransfer): BadgeHint {
+    if (t.status === 'Requested') {
+        return {
+            title: 'Status m9os: Requested',
+            body: `Permintaan memindahkan ${t.qty} unit ${t.code} daripada ${t.from} ke ${t.to} sudah direkod, tetapi belum ditanda dihantar.`,
+            tip: `Cawangan penghantar (${t.from}) tekan Approve selepas barang keluar. Cancel membatalkan permintaan ini.`,
+        };
+    }
+
+    if (t.status === 'In Transit') {
+        return {
+            title: 'Status m9os: In Transit',
+            body: `Penghantar (${t.from}) sudah Approve. Barang sedang dalam perjalanan ke ${t.to}.`,
+            tip: `Cawangan penerima (${t.to}) tekan Received bila barang sampai.`,
+        };
+    }
+
+    return { title: `Status m9os: ${t.status}`, body: 'Status rekod transfer ini dalam m9os.', tip: null };
+}
+
+const NO_RECORD_HINT: BadgeHint = {
+    title: 'Tiada rekod m9os',
+    body: 'Barang berstatus Transit di JEMiSys tetapi tiada rekod transfer di m9os (contohnya dihantar terus daripada HQ).',
+    tip: 'Paparan sahaja, tiada butang tindakan. Tandakan penerimaan di JEMiSys seperti biasa.',
+};
+
+function evidenceHint(t: RunningTransfer): BadgeHint | null {
+    const e = t.evidence;
+
+    if (!e) {
+        return null;
+    }
+
+    const footer = 'Disemak silang dengan jadual cermin JEMiSys, dikemas kini mengikut sync terakhir.';
+
+    if (e.state === 'dalam_perjalanan') {
+        return {
+            title: 'Dalam transit di JEMiSys',
+            body: `${e.in_transit} unit ${t.code} sudah berstatus Transit di JEMiSys, jadi barang sudah keluar daripada ${t.from}.`,
+            tip: t.status === 'Requested'
+                ? `Status m9os masih Requested. Penghantar boleh Approve untuk mengemas kininya dan ${t.to} boleh terus tanda Received bila barang sampai. ${footer}`
+                : footer,
+        };
+    }
+
+    if (e.state === 'sebahagian') {
+        return {
+            title: 'Dihantar sebahagian',
+            body: `Daripada ${t.qty} unit: ${e.received} sudah diterima di ${t.to}, ${e.in_transit} dalam transit dan ${e.outstanding} belum dihantar di JEMiSys.`,
+            tip: `Transfer kekal di senarai sehingga semua unit diterima. ${footer}`,
+        };
+    }
+
+    if (e.state === 'belum') {
+        return {
+            title: 'Belum dihantar di JEMiSys',
+            body: `Tiada piece ${t.code} berstatus Transit daripada ${t.from} ke ${t.to} di JEMiSys. Barang belum keluar, atau staf belum membuat transit di JEMiSys.`,
+            tip: `Cancel masih dibenarkan sebelum barang keluar. ${footer}`,
+        };
+    }
+
+    return null;
+}
 
 function donorText(options: TransferOption[]): string {
     const shown = options.slice(0, 3).map((o) => `${o.store_code} (${o.max})`).join(', ');
@@ -531,9 +626,14 @@ function summary(row: ActionRow): string {
                                 <div class="min-w-0 flex-1 basis-56">
                                     <div class="flex flex-wrap items-center gap-2 text-sm text-[var(--h-fg)]">
                                         <span class="font-medium">{{ t.code }}</span>
-                                        <span v-if="t.status" class="rounded px-1.5 py-0.5 text-[10px] font-medium" :class="STATUS_CLASS[t.status] ?? 'bg-[var(--h-line)] text-[var(--h-soft)]'" title="Status dalam m9os">{{ t.status }}</span>
-                                        <span v-else class="rounded bg-[var(--h-line)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--h-soft)]" title="Barang dalam transit di JEMiSys tanpa rekod transfer di m9os (cth. terus daripada HQ)">Tiada rekod m9os</span>
-                                        <span v-if="t.evidence?.label" class="rounded px-1.5 py-0.5 text-[10px] font-medium" :class="EVIDENCE_CLASS[t.evidence.state] ?? 'bg-[var(--h-line)] text-[var(--h-soft)]'" title="Disemak silang dengan jadual cermin JEMiSys">{{ t.evidence.label }}</span>
+                                        <StockBadgeHint v-if="t.status" :text="t.status" :badge-class="STATUS_CLASS[t.status] ?? 'bg-[var(--h-line)] text-[var(--h-soft)]'" :hint="statusHint(t)" />
+                                        <StockBadgeHint v-else text="Tiada rekod m9os" badge-class="bg-[var(--h-line)] text-[var(--h-soft)]" :hint="NO_RECORD_HINT" />
+                                        <StockBadgeHint
+                                            v-if="t.evidence?.label && evidenceHint(t)"
+                                            :text="t.evidence.label"
+                                            :badge-class="EVIDENCE_CLASS[t.evidence.state] ?? 'bg-[var(--h-line)] text-[var(--h-soft)]'"
+                                            :hint="evidenceHint(t) as BadgeHint"
+                                        />
                                     </div>
                                     <p class="text-xs text-[var(--h-muted)]">
                                         {{ t.from }} → {{ t.to }} · {{ t.qty }} unit<template v-if="t.requested_at"> · {{ t.requested_at }}<template v-if="t.age_days !== null"> ({{ t.age_days }} hari)</template></template><template v-if="t.name"> · {{ t.name }}</template>
@@ -543,7 +643,7 @@ function summary(row: ActionRow): string {
                                 <div class="flex shrink-0 gap-2">
                                     <Button v-if="t.actions.approve" type="button" size="sm" :disabled="busyId !== null" @click="ask(t, 'approve')">Approve</Button>
                                     <Button v-if="t.actions.receive" type="button" size="sm" :disabled="busyId !== null" @click="ask(t, 'receive')">Received</Button>
-                                    <Button v-if="t.actions.reject" type="button" size="sm" variant="outline" class="bg-card" :disabled="busyId !== null" @click="ask(t, 'reject')">Reject</Button>
+                                    <Button v-if="t.actions.reject" type="button" size="sm" variant="outline" class="bg-card" :disabled="busyId !== null" @click="ask(t, 'reject')">Cancel</Button>
                                 </div>
                             </div>
                         </div>

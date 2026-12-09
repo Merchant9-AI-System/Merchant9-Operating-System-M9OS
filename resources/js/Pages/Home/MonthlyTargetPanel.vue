@@ -27,6 +27,11 @@ interface Metric {
     on_track: boolean | null;
 }
 
+interface Periods {
+    week: { label: string; days: number; days_elapsed: number; days_left: number; rm: Metric; grams: Metric };
+    day: { label: string; rm: Metric & { today_target: number }; grams: Metric & { today_target: number } } | null;
+}
+
 interface MonthlyTarget {
     month: string;
     month_label: string;
@@ -34,6 +39,7 @@ interface MonthlyTarget {
     target: { rm: number; grams: number; remark: string | null; source: 'hq' | 'branch'; set_by: string; updated_at: string } | null;
     actual: { rm: number; grams: number } | null;
     progress: { days_in_month: number; days_elapsed: number; days_left: number; rm: Metric; grams: Metric } | null;
+    periods: Periods | null;
     requires_remark: boolean;
 }
 
@@ -73,15 +79,123 @@ watch(open, (isOpen) => {
 const rm = (value: number | null) => (value === null ? '-' : 'RM' + value.toLocaleString('en-MY', { maximumFractionDigits: 0 }));
 const grams = (value: number | null) => (value === null ? '-' : value.toLocaleString('en-MY', { maximumFractionDigits: 1 }) + ' g');
 
-const cards = computed(() => {
+interface CardRow {
+    label: string;
+    value: string;
+    note?: string;
+}
+
+interface TargetCard {
+    key: string;
+    title: string;
+    metric: Metric;
+    fmt: (value: number | null) => string;
+    badge: [string, string];
+    rows: CardRow[];
+}
+
+interface TargetGroup {
+    key: string;
+    heading: string;
+    cards: TargetCard[];
+}
+
+const pctNote = (value: number | null) => (value === null ? undefined : `(${value}%)`);
+
+// Tiga set kad dgn susun atur sama: Bulanan, Mingguan (minggu ini) dan Harian (semalam). Mingguan & harian ialah pecahan DINAMIK
+// daripada baki sasaran bulan (rujuk TargetProgress::periods).
+const groups = computed<TargetGroup[]>(() => {
     const progress = data.value?.progress;
 
-    return progress
-        ? [
-              { key: 'rm', title: 'Sasaran jualan (RM)', metric: progress.rm, fmt: rm },
-              { key: 'grams', title: 'Sasaran berat (gram)', metric: progress.grams, fmt: grams },
-          ]
-        : [];
+    if (!progress) {
+        return [];
+    }
+
+    const measures = [
+        { key: 'rm', title: 'jualan (RM)', fmt: rm },
+        { key: 'grams', title: 'berat (gram)', fmt: grams },
+    ] as const;
+
+    const result: TargetGroup[] = [
+        {
+            key: 'month',
+            heading: 'Bulanan',
+            cards: measures.map(({ key, title, fmt }) => {
+                const m = progress[key];
+
+                return {
+                    key,
+                    title: `Sasaran ${title}`,
+                    metric: m,
+                    fmt,
+                    badge: ['Di landasan', 'Di bawah sasaran'],
+                    rows: [
+                        { label: 'Baki sasaran', value: fmt(m.remaining) },
+                        { label: 'Purata harian semasa', value: fmt(m.run_rate) },
+                        { label: `Perlu sehari (baki ${progress.days_left} hari)`, value: fmt(m.needed_per_day) },
+                        { label: 'Ramalan hujung bulan', value: fmt(m.forecast), note: pctNote(m.forecast_pct) },
+                    ],
+                };
+            }),
+        },
+    ];
+
+    const periods = data.value?.periods;
+
+    if (periods) {
+        const week = periods.week;
+
+        result.push({
+            key: 'week',
+            heading: `Mingguan · ${week.label}`,
+            cards: measures.map(({ key, title, fmt }) => {
+                const m = week[key];
+
+                return {
+                    key,
+                    title: `Sasaran ${title} minggu ini`,
+                    metric: m,
+                    fmt,
+                    badge: ['Di landasan', 'Di bawah sasaran'],
+                    rows: [
+                        { label: 'Baki sasaran minggu ini', value: fmt(m.remaining) },
+                        { label: 'Purata harian minggu ini', value: fmt(m.run_rate) },
+                        { label: `Perlu sehari (baki ${week.days_left} hari)`, value: fmt(m.needed_per_day) },
+                        { label: 'Ramalan hujung minggu', value: fmt(m.forecast), note: pctNote(m.forecast_pct) },
+                    ],
+                };
+            }),
+        });
+
+        if (periods.day) {
+            const day = periods.day;
+
+            result.push({
+                key: 'day',
+                heading: `Harian · ${day.label}`,
+                cards: measures.map(({ key, title, fmt }) => {
+                    const m = day[key];
+
+                    return {
+                        key,
+                        title: `Sasaran ${title} semalam`,
+                        metric: m,
+                        fmt,
+                        badge: ['Capai sasaran', 'Di bawah sasaran'],
+                        rows: [
+                            m.actual >= m.target
+                                ? { label: 'Lebihan daripada sasaran', value: fmt(m.actual - m.target) }
+                                : { label: 'Kurang daripada sasaran', value: fmt(m.remaining) },
+                            { label: 'Sasaran hari ini', value: fmt(m.today_target) },
+                            { label: 'Purata harian bulan ini', value: fmt(progress[key].run_rate) },
+                        ],
+                    };
+                }),
+            });
+        }
+    }
+
+    return result;
 });
 
 function barWidth(metric: Metric): string {
@@ -133,8 +247,10 @@ function barWidth(metric: Metric): string {
                         Jualan sebenar tidak dapat diambil drpd JEMiSys sekarang - sasaran tetap dipaparkan.
                     </p>
 
-                    <div v-if="cards.length > 0" class="grid gap-4 lg:grid-cols-2">
-                        <SpotlightCard v-for="card in cards" :key="card.key" class="flex flex-col gap-3 rounded-lg border border-[var(--h-line)] p-5">
+                    <div v-for="group in groups" :key="group.key" class="flex flex-col gap-2">
+                        <h3 class="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--h-faint)]">{{ group.heading }}</h3>
+                        <div class="grid gap-4 lg:grid-cols-2">
+                        <SpotlightCard v-for="card in group.cards" :key="card.key" class="flex flex-col gap-3 rounded-lg border border-[var(--h-line)] p-5">
                             <div class="flex items-center justify-between gap-3">
                                 <span class="text-xs text-[var(--h-muted)]">{{ card.title }}</span>
                                 <span
@@ -142,7 +258,7 @@ function barWidth(metric: Metric): string {
                                     class="rounded px-1.5 py-0.5 text-xs font-medium"
                                     :class="card.metric.on_track ? 'bg-[var(--h-good)]/20 text-[var(--h-good)]' : 'bg-[var(--h-warn)]/20 text-[var(--h-warn)]'"
                                 >
-                                    {{ card.metric.on_track ? 'Di landasan' : 'Di bawah sasaran' }}
+                                    {{ card.metric.on_track ? card.badge[0] : card.badge[1] }}
                                 </span>
                             </div>
 
@@ -159,27 +275,16 @@ function barWidth(metric: Metric): string {
                             </div>
 
                             <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                                <div class="flex flex-col">
-                                    <dt class="text-[var(--h-muted)]">Baki sasaran</dt>
-                                    <dd class="tabular-nums text-[var(--h-soft)]">{{ card.fmt(card.metric.remaining) }}</dd>
-                                </div>
-                                <div class="flex flex-col">
-                                    <dt class="text-[var(--h-muted)]">Purata harian semasa</dt>
-                                    <dd class="tabular-nums text-[var(--h-soft)]">{{ card.fmt(card.metric.run_rate) }}</dd>
-                                </div>
-                                <div class="flex flex-col">
-                                    <dt class="text-[var(--h-muted)]">Perlu sehari (baki {{ data.progress?.days_left }} hari)</dt>
-                                    <dd class="tabular-nums text-[var(--h-soft)]">{{ card.fmt(card.metric.needed_per_day) }}</dd>
-                                </div>
-                                <div class="flex flex-col">
-                                    <dt class="text-[var(--h-muted)]">Ramalan hujung bulan</dt>
+                                <div v-for="row in card.rows" :key="row.label" class="flex flex-col">
+                                    <dt class="text-[var(--h-muted)]">{{ row.label }}</dt>
                                     <dd class="tabular-nums text-[var(--h-soft)]">
-                                        {{ card.fmt(card.metric.forecast) }}
-                                        <span v-if="card.metric.forecast_pct !== null" class="text-[var(--h-muted)]">({{ card.metric.forecast_pct }}%)</span>
+                                        {{ row.value }}
+                                        <span v-if="row.note" class="text-[var(--h-muted)]">{{ row.note }}</span>
                                     </dd>
                                 </div>
                             </dl>
                         </SpotlightCard>
+                        </div>
                     </div>
 
                     <p class="text-[11px] text-[var(--h-faint)]">

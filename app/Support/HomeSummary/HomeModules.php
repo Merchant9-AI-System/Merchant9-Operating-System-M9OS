@@ -61,6 +61,8 @@ class HomeModules
             ['u_target', 'Sasaran Cawangan', 'crosshair', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Sasaran bulanan vs jualan sebenar bagi setiap cawangan.'],
             ['u_ranking', 'Ranking Staf (Cawangan)', 'users', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Ranking jualan staf merentas cawangan.'],
             ['u_stock', 'Jualan & Stok (Cawangan)', 'boxes', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Terlaris dan perlu restock bagi gabungan cawangan.'],
+            ['u_total_stock', 'Total Stok Semua Branch', 'warehouse', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Stok emas (gram) setiap cawangan dan barang dalam transit.'],
+            ['u_stock_trend', 'Jualan vs Stok Harian', 'chart-line', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Carta berat emas dijual dan stok hujung hari (gram) mengikut hari.'],
         ];
 
         $modules = [];

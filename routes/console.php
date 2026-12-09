@@ -47,3 +47,7 @@ Schedule::job(new SyncJemisysMirrors)->dailyAt('08:40')->timezone('Asia/Kuala_Lu
 // segerak cermin terakhir, jadi cache lama tak dipakai selepas segerak 08:40. Panaskan SETIAP JAM (murah bila cache sudah ada, mengira semula
 // dlm sejam selepas segerak) supaya pengguna jarang terkena kiraan cold. Rujuk App\Support\SupplierLookup & WarmSupplierLookup.
 Schedule::command('supplier-lookup:warm')->hourly()->withoutOverlapping();
+
+// Snapshot stok emas harian (gram, ikut cawangan) utk carta "Jualan vs Stok Harian" di /home. Cermin hanya menyimpan stok semasa, jadi
+// disimpan SELEPAS segerak 08:40 (cermin = keadaan hujung semalam). Rujuk StockSnapshotter.
+Schedule::command('stock:snapshot')->dailyAt('09:30')->timezone('Asia/Kuala_Lumpur')->withoutOverlapping();

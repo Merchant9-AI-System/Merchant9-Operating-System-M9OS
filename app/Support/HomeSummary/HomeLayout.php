@@ -21,9 +21,9 @@ class HomeLayout
     {
         return match (true) {
             $role === BranchSection::ROLE => ['hq_directions', 'branch', 'checklist', 'target', 'ranking', 'stock_action', 'stock'],
-            $role === 'manager' => ['stock_action'],
+            $role === 'manager' => ['u_total_stock', 'u_stock_trend', 'stock_action'],
             $role === SystemHealthSection::ROLE => ['system_health', 'ceo_alerts', 'ceo_sales'],
-            $role === 'ceo' => ['ceo_sales', 'ceo_finance', 'ceo_alerts', 'stock_action'],
+            $role === 'ceo' => ['u_total_stock', 'u_stock_trend', 'ceo_sales', 'ceo_finance', 'ceo_alerts', 'stock_action'],
             in_array($role, CeoSectionBase::ROLES, true) => ['ceo_sales', 'ceo_finance', 'ceo_alerts'],
             default => [],
         };

@@ -25,7 +25,12 @@ const labels = computed(() => props.data.map((row) => String(row[props.xKey])));
 const x = (_: Row, index: number) => index;
 const y = computed(() => props.series.map((s) => (row: Row) => Number(row[s.key] ?? 0)));
 const colors = computed(() => props.series.map((s) => s.color));
-const tickValues = computed(() => props.data.map((_, index) => index));
+// Paling banyak ~8 label paksi mendatar supaya tak bertindih bila baris banyak (cth. trend harian); bar tetap satu setiap baris.
+const tickValues = computed(() => {
+    const step = Math.max(1, Math.ceil(props.data.length / 8));
+
+    return props.data.map((_, index) => index).filter((index) => index % step === 0 || index === props.data.length - 1);
+});
 const xTick = (index: number | Date) => labels.value[Number(index)] ?? '';
 const yTick = (value: number | Date) => Number(value).toLocaleString('en-MY');
 const template = (row: Row) =>

@@ -47,6 +47,63 @@ class MonthlyActuals
         }
     }
 
+    /**
+     * Jualan sebenar SATU cawangan mengikut hari (sehingga $through) utk pecahan mingguan/harian. Takrif sama dgn forMonth().
+     * Dikongsi semua pengguna (cache sama spt forMonth); gagal -> null dan tidak dicache.
+     *
+     * @return array<int, array{rm: float, grams: float}>|null hari dlm bulan (1-31) => jualan; null kalau gagal
+     */
+    public function forMonthByDay(string $store, Carbon $monthStart, Carbon $through): ?array
+    {
+        $monthStart = $monthStart->copy()->startOfMonth();
+        $through = $through->copy()->startOfDay();
+
+        if ($through->lt($monthStart)) {
+            return [];
+        }
+
+        $endExclusive = $through->copy()->min($monthStart->copy()->endOfMonth()->startOfDay())->addDay();
+        $monthComplete = $endExclusive->gte($monthStart->copy()->endOfMonth()->startOfDay()->addDay());
+
+        try {
+            $all = Cache::remember(
+                'monthly_actuals_daily:'.$monthStart->format('Y-m').':'.$endExclusive->toDateString(),
+                $monthComplete ? now()->addHours(12) : now()->addMinutes(self::CACHE_MINUTES),
+                fn () => $this->queryByDay($monthStart, $endExclusive),
+            );
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
+
+        return $all[strtoupper($store)] ?? [];
+    }
+
+    /** @return array<string, array<int, array{rm: float, grams: float}>> */
+    private function queryByDay(Carbon $from, Carbon $toExclusive): array
+    {
+        $rows = SqlServerQueryTimeout::run('jemisys', fn () => DB::connection('jemisys')->select(
+            'SELECT UPPER(RTRIM(H.StoreCode)) AS store, CONVERT(varchar(10), H.InvoiceDate, 23) AS sale_date, SUM(D.NetPrice) AS rm, SUM(D.GoldWeight) AS grams
+             FROM TblSalesInvoice H WITH (NOLOCK)
+             JOIN TblSalesInvoiceDetail D WITH (NOLOCK) ON D.InvoiceNo = H.InvoiceNo AND D.StoreCode = H.StoreCode
+             WHERE H.Status = ? AND H.DocType = ? AND H.InvoiceDate >= ? AND H.InvoiceDate < ?
+             GROUP BY UPPER(RTRIM(H.StoreCode)), CONVERT(varchar(10), H.InvoiceDate, 23)',
+            ['0', 'SI', $from->toDateString(), $toExclusive->toDateString()],
+        ), SqlServerQueryTimeout::HEAVY_SECONDS);
+
+        $byStore = [];
+
+        foreach ($rows as $row) {
+            $byStore[(string) $row->store][(int) substr((string) $row->sale_date, 8, 2)] = [
+                'rm' => round((float) $row->rm, 2),
+                'grams' => round((float) $row->grams, 2),
+            ];
+        }
+
+        return $byStore;
+    }
+
     /** @return array<string, array{rm: float, grams: float}> */
     private function query(Carbon $from, Carbon $toExclusive): array
     {

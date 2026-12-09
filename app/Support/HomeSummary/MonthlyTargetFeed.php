@@ -24,6 +24,8 @@ class MonthlyTargetFeed
         $target = BranchMonthlyTarget::findFor($store, $month);
         $actuals = $this->actuals->forMonth($month, $through);
         $actual = $actuals === null ? null : ($actuals[$store] ?? ['rm' => 0.0, 'grams' => 0.0]);
+        $byDay = $target !== null && $actual !== null ? $this->actuals->forMonthByDay($store, $month, $through) : null;
+        $targetValues = $target === null ? null : ['rm' => (float) $target->target_rm, 'grams' => (float) $target->target_grams];
 
         return [
             'month' => $month->toDateString(),
@@ -38,8 +40,12 @@ class MonthlyTargetFeed
                 'updated_at' => $target->updated_at->copy()->setTimezone(HqDirection::TIMEZONE)->format('d/m/Y H:i'),
             ],
             'actual' => $actual,
-            'progress' => $target !== null && $actual !== null
-                ? TargetProgress::compute(['rm' => (float) $target->target_rm, 'grams' => (float) $target->target_grams], $actual, $month, $through)
+            'progress' => $targetValues !== null && $actual !== null
+                ? TargetProgress::compute($targetValues, $actual, $month, $through)
+                : null,
+            // Pecahan dinamik minggu ini & semalam daripada sasaran bulan (null bila sebenar harian tak dapat diambil / bulan tamat).
+            'periods' => $targetValues !== null && $byDay !== null
+                ? TargetProgress::periods($targetValues, $byDay, $month, $through)
                 : null,
             // Sasaran sedia ada -> kemas kini WAJIB bawa catatan.
             'requires_remark' => $target !== null,
