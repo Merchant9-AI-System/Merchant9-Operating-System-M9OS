@@ -133,7 +133,7 @@ class DailyAssetPositionForm
                             ->live()
                             ->content(fn (Get $get) => 'RM '.number_format(static::availableCash($get), 2)),
                         Placeholder::make('available_cash_for_gb_preview')
-                            ->label('Cash For GB (auto = Available Cash - RM600k - RM1,000,000)')
+                            ->label(fn (Get $get) => 'Cash For GB (auto = Available Cash - RM600k - RM'.number_format(DailyAssetPosition::fixedReserveFor($get('entry_date'))).')')
                             ->live()
                             ->content(fn (Get $get) => 'RM '.number_format(static::cashForGb($get), 2)),
                     ]),
@@ -248,7 +248,7 @@ class DailyAssetPositionForm
         return round(
             static::availableCash($get)
             - DailyAssetPosition::CASH_FOR_GB_RESERVE_WORKING_CAPITAL
-            - DailyAssetPosition::CASH_FOR_GB_RESERVE_FIXED,
+            - DailyAssetPosition::fixedReserveFor($get('entry_date')),
             2
         );
     }

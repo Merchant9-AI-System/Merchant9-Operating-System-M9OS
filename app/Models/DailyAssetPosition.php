@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
@@ -98,7 +99,29 @@ class DailyAssetPosition extends Model
      */
     public const CASH_FOR_GB_RESERVE_WORKING_CAPITAL = 600000.0;
 
-    public const CASH_FOR_GB_RESERVE_FIXED = 1000000.0;
+    /** Rizab tetap SEMASA - terpakai pada rekod bertarikh CASH_FOR_GB_RESERVE_FIXED_FROM ke atas. */
+    public const CASH_FOR_GB_RESERVE_FIXED = 500000.0;
+
+    /** Rizab tetap LAMA - kekal untuk rekod bertarikh sebelum CASH_FOR_GB_RESERVE_FIXED_FROM (sejarah tidak dikira semula). */
+    public const CASH_FOR_GB_RESERVE_FIXED_BEFORE = 1000000.0;
+
+    /**
+     * Tarikh rekod (entry_date) mula guna CASH_FOR_GB_RESERVE_FIXED baharu. Rizab ditentukan oleh TARIKH REKOD, bukan tarikh disimpan, jadi
+     * mengedit rekod lama (atau key-in rekod lewat bagi tarikh lama) tidak menukar nilai Cash For GB sejarah.
+     */
+    public const CASH_FOR_GB_RESERVE_FIXED_FROM = '2026-12-10';
+
+    /** Rizab tetap bagi sebuah tarikh rekod (null = semasa). */
+    public static function fixedReserveFor(\DateTimeInterface|string|null $entryDate): float
+    {
+        if ($entryDate === null || $entryDate === '') {
+            return self::CASH_FOR_GB_RESERVE_FIXED;
+        }
+
+        $date = $entryDate instanceof \DateTimeInterface ? $entryDate->format('Y-m-d') : Carbon::parse($entryDate)->toDateString();
+
+        return $date < self::CASH_FOR_GB_RESERVE_FIXED_FROM ? self::CASH_FOR_GB_RESERVE_FIXED_BEFORE : self::CASH_FOR_GB_RESERVE_FIXED;
+    }
 
     protected static function booted(): void
     {
@@ -216,7 +239,7 @@ class DailyAssetPosition extends Model
         return round(
             $this->calculateAvailableCash()
             - self::CASH_FOR_GB_RESERVE_WORKING_CAPITAL
-            - self::CASH_FOR_GB_RESERVE_FIXED,
+            - self::fixedReserveFor($this->entry_date),
             2
         );
     }
