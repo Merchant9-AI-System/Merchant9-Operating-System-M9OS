@@ -11,6 +11,7 @@ import StockActionPanel from './StockActionPanel.vue';
 import MonthlyTargetPanel from './MonthlyTargetPanel.vue';
 import StaffRankingPanel from './StaffRankingPanel.vue';
 import UniversalRankingPanel from './UniversalRankingPanel.vue';
+import ProcessedJobsheetPanel from './ProcessedJobsheetPanel.vue';
 import UniversalStockPanel from './UniversalStockPanel.vue';
 import UniversalStockTrendPanel from './UniversalStockTrendPanel.vue';
 import UniversalTotalStockPanel from './UniversalTotalStockPanel.vue';
@@ -66,6 +67,7 @@ function changePeriod(period: string): void {
     <MonthlyTargetPanel v-if="shows('target')" />
     <StaffRankingPanel v-if="shows('ranking')" />
     <StockActionPanel v-if="shows('stock_action')" />
+    <ProcessedJobsheetPanel v-if="shows('u_jobsheet')" />
     <!-- Modul universal (skop cawangan ditetapkan pentadbir; sesuai utk peranan tanpa cawangan). -->
     <UniversalTotalStockPanel v-if="shows('u_total_stock')" />
     <UniversalStockTrendPanel v-if="shows('u_stock_trend')" />

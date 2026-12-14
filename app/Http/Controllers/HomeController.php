@@ -11,6 +11,7 @@ use App\Support\HomeSummary\HomeModules;
 use App\Support\HomeSummary\HomeSummary;
 use App\Support\HomeSummary\HqDirectionFeed;
 use App\Support\HomeSummary\MonthlyTargetFeed;
+use App\Support\HomeSummary\ProcessedJobsheetFeed;
 use App\Support\HomeSummary\StaffRankingFeed;
 use App\Support\HomeSummary\StockActionFeed;
 use App\Support\HomeSummary\StockTrendFeed;
@@ -32,7 +33,7 @@ use Inertia\Response;
  */
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking, StockActionFeed $stockAction, TotalStockFeed $totalStock, StockTrendFeed $stockTrend): Response|RedirectResponse
+    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking, StockActionFeed $stockAction, TotalStockFeed $totalStock, StockTrendFeed $stockTrend, ProcessedJobsheetFeed $jobsheet): Response|RedirectResponse
     {
         $user = $request->user();
 
@@ -110,6 +111,8 @@ class HomeController extends Controller
             'universalStock' => $has('u_stock') ? Inertia::defer(fn () => $insights->overviewFor(StoreScope::stores($storesOf('u_stock')), $period) + ['scope_label' => StoreScope::label($storesOf('u_stock'))], 'u-stock') : null,
             // Design yang perlu tindakan (transfer / order) + transfer berjalan, 10 setiap halaman via ?stock_action_page=, ditapis pintasan via ?stock_action_preset= - rujuk StockActionFeed.
             'stockAction' => $has('stock_action') ? Inertia::defer(fn () => $stockAction->forStores($storesOf('stock_action'), max(1, (int) $request->query('stock_action_page', 1)), $user, is_string($request->query('stock_action_preset')) ? $request->query('stock_action_preset') : null), 'stock-action') : null,
+            // Tindakan staf hari ini (permintaan stok, transfer, stop suggestion) daripada activity_log - rujuk ProcessedJobsheetFeed.
+            'universalJobsheet' => $has('u_jobsheet') ? Inertia::defer(fn () => $jobsheet->forStores($storesOf('u_jobsheet'), $user), 'u-jobsheet') : null,
             'checklist' => $has('checklist') ? Inertia::defer(fn () => $checklist->forStore($store), 'checklist') : null,
         ]);
     }

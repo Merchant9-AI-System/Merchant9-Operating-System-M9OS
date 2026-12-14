@@ -84,8 +84,16 @@ class StockActionFeed
         $paginator = $this->candidates($scope, $hidden, $preset)->paginate(self::PER_PAGE, ['*'], 'page', max(1, $page));
         $suggestions = $this->suggester->suggest($paginator->getCollection());
 
-        // Tab transfer: perlu dihantar (penghantar dalam skop, masih Requested), selebihnya akan diterima; lapuk berasingan.
-        [$send, $receive] = $fresh->partition(fn (StockTransfer $t) => $t->status === StockTransfer::STATUS_REQUESTED && in_array(RestockSuggester::normalize($t->from_store), $scope, true));
+        // Tab transfer: perlu dihantar = penghantar dalam skop yang belum selesai menghantar (Requested, ATAU sudah In Transit di m9os tetapi
+        // JEMiSys belum menunjukkan keping bergerak - staf masih perlu buat transit di JEMiSys); akan diterima = destinasi dalam skop.
+        // Transfer keluar yang sudah bergerak di JEMiSys & destinasinya di luar skop tiada tindakan utk cawangan ini, jadi tidak dipaparkan.
+        // Lapuk berasingan.
+        $sender = fn (StockTransfer $t): bool => in_array(RestockSuggester::normalize($t->from_store), $scope, true);
+        $receiver = fn (StockTransfer $t): bool => in_array(RestockSuggester::normalize($t->to_store), $scope, true);
+        $awaitingDispatch = fn (StockTransfer $t): bool => $t->status === StockTransfer::STATUS_REQUESTED
+            || ($t->status === StockTransfer::STATUS_IN_TRANSIT && in_array($evidence[$t->id]['state'] ?? null, [TransferReconciler::STATE_PENDING, TransferReconciler::STATE_PARTIAL], true));
+        [$send, $others] = $fresh->partition(fn (StockTransfer $t) => $sender($t) && $awaitingDispatch($t));
+        $receive = $others->filter($receiver)->values();
         $send = $send->sortByDesc(fn (StockTransfer $t) => $evidence[$t->id]['age_days'] ?? 0)->values();
         // Yang sudah dalam transit (bukti cermin) dahulu, kemudian yang tertua.
         $receive = $receive->sortByDesc(fn (StockTransfer $t) => [($evidence[$t->id]['in_transit'] ?? 0) > 0, $evidence[$t->id]['age_days'] ?? 0])->values();

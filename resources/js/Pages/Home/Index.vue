@@ -206,6 +206,7 @@ const ICON_BY_NAME: Record<string, Component> = {
     boxes: Boxes,
     warehouse: Warehouse,
     'chart-line': ChartLine,
+    'clipboard-list': ClipboardList,
     crosshair: Crosshair,
     users: Users,
     'heart-pulse': HeartPulse,

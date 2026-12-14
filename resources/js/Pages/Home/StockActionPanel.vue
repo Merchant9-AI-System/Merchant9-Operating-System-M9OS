@@ -75,6 +75,7 @@ interface RunningTransfer {
     // null = keping Transit di JEMiSys tanpa rekod m9os.
     status: string | null;
     requested_at: string | null;
+    requested_by?: string | null;
     age_days: number | null;
     source: 'm9os' | 'jemisys';
     notes: string | null;
@@ -378,6 +379,20 @@ const ACTIONS: Record<ActionKey, { path: string; title: string; confirm: string;
         describe: (t) => `${t.number} akan dibatalkan dan tidak boleh dipulihkan. Ia tidak menarik balik penghantaran yang sudah dibuat di JEMiSys.`,
     },
 };
+
+// Status m9os selepas tindakan disahkan (dipaparkan sebagai "Requested -> In Transit" dlm dialog pengesahan).
+const STATUS_AFTER: Record<ActionKey, string> = { approve: 'In Transit', receive: 'Received', reject: 'Cancelled' };
+
+// Butiran bukti JEMiSys utk dialog: bilangan unit mengikut keadaan (hanya yang bermakna).
+function evidenceBreakdown(t: RunningTransfer): string[] {
+    const e = t.evidence;
+
+    if (!e) {
+        return [];
+    }
+
+    return [e.received > 0 ? `${e.received} diterima` : '', e.in_transit > 0 ? `${e.in_transit} dalam transit` : '', e.outstanding > 0 ? `${e.outstanding} belum dihantar` : ''].filter(Boolean);
+}
 
 // Tindakan yang menunggu pengesahan (null = dialog tertutup).
 const pending = ref<{ transfer: RunningTransfer; action: ActionKey } | null>(null);
@@ -743,14 +758,49 @@ function summary(row: ActionRow): string {
             <AlertDialogContent v-if="pending">
                 <AlertDialogHeader>
                     <AlertDialogTitle>{{ ACTIONS[pending.action].title }}</AlertDialogTitle>
-                    <AlertDialogDescription>
-                        <span class="block font-medium text-foreground">
-                            {{ pending.transfer.code }} · {{ pending.transfer.from }} → {{ pending.transfer.to }} · {{ pending.transfer.qty }} unit
-                        </span>
-                        <span class="mt-1 block">{{ ACTIONS[pending.action].describe(pending.transfer) }}</span>
-                        <span v-if="pending.transfer.evidence?.label" class="mt-1 block">Bukti JEMiSys: {{ pending.transfer.evidence.label }}.</span>
-                    </AlertDialogDescription>
+                    <AlertDialogDescription>{{ ACTIONS[pending.action].describe(pending.transfer) }}</AlertDialogDescription>
                 </AlertDialogHeader>
+
+                <!-- Butiran transfer supaya pengguna tahu tepat apa yang disahkan -->
+                <div class="flex gap-3 rounded-md border border-border p-3">
+                    <ImagePreview :src="pending.transfer.image_url" :alt="pending.transfer.code" class="size-16 shrink-0 rounded" />
+                    <div class="flex min-w-0 flex-1 flex-col gap-2">
+                        <div class="flex flex-col">
+                            <span class="text-sm font-medium text-foreground">{{ pending.transfer.code }}</span>
+                            <span v-if="pending.transfer.name" class="text-xs text-muted-foreground">{{ pending.transfer.name }}</span>
+                        </div>
+                        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                            <template v-if="pending.transfer.number">
+                                <dt class="text-muted-foreground">No. transfer</dt>
+                                <dd class="text-foreground">{{ pending.transfer.number }}</dd>
+                            </template>
+                            <dt class="text-muted-foreground">Laluan</dt>
+                            <dd class="text-foreground">{{ pending.transfer.from }} → {{ pending.transfer.to }}</dd>
+                            <dt class="text-muted-foreground">Kuantiti</dt>
+                            <dd class="text-foreground">{{ pending.transfer.qty }} unit</dd>
+                            <template v-if="pending.transfer.notes">
+                                <dt class="text-muted-foreground">Nota</dt>
+                                <dd class="text-foreground">{{ pending.transfer.notes }}</dd>
+                            </template>
+                            <template v-if="pending.transfer.requested_at">
+                                <dt class="text-muted-foreground">Diminta</dt>
+                                <dd class="text-foreground">
+                                    {{ pending.transfer.requested_at }}<template v-if="pending.transfer.age_days !== null"> ({{ pending.transfer.age_days }} hari lepas)</template><template v-if="pending.transfer.requested_by"> oleh {{ pending.transfer.requested_by }}</template>
+                                </dd>
+                            </template>
+                            <dt class="text-muted-foreground">Status m9os</dt>
+                            <dd class="text-foreground">{{ pending.transfer.status ?? 'Tiada rekod' }} → <span class="font-medium">{{ STATUS_AFTER[pending.action] }}</span></dd>
+                            <template v-if="pending.transfer.evidence?.label">
+                                <dt class="text-muted-foreground">Bukti JEMiSys</dt>
+                                <dd class="text-foreground">
+                                    {{ pending.transfer.evidence.label }}
+                                    <span v-if="evidenceBreakdown(pending.transfer).length > 0" class="text-muted-foreground">({{ evidenceBreakdown(pending.transfer).join(', ') }})</span>
+                                </dd>
+                            </template>
+                        </dl>
+                    </div>
+                </div>
+
                 <AlertDialogFooter>
                     <AlertDialogCancel>Batal</AlertDialogCancel>
                     <AlertDialogAction :class="cn(ACTIONS[pending.action].destructive && buttonVariants({ variant: 'destructive' }))" @click="confirmPending">
