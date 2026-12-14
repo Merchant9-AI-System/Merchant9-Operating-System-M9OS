@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Deferred, usePage } from '@inertiajs/vue3';
+import { Deferred, usePage, usePoll } from '@inertiajs/vue3';
 import { ArrowRightLeft, Ban, ClipboardList, PackageCheck, PackagePlus, ShieldOff, Truck } from '@lucide/vue';
 import type { Component } from 'vue';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import BlurFade from '@/components/inspira/BlurFade.vue';
 import SpotlightCard from '@/components/inspira/SpotlightCard.vue';
 import ImagePreview from '@/components/ImagePreview.vue';
@@ -44,6 +44,17 @@ const page = usePage<{ universalJobsheet?: Jobsheet | null }>();
 const { has, orderStyle } = useHomeModules();
 const enabled = computed(() => has('u_jobsheet'));
 const data = computed(() => page.props.universalJobsheet ?? null);
+
+// Muat semula senyap setiap 30 saat supaya tindakan staf lain di cawangan terus kelihatan (tindakan sendiri dikemas kini serta-merta
+// oleh panel Tindakan Stok). Inertia menjarangkan permintaan bila tab di latar belakang; hanya bermula bila modul dipasang.
+const POLL_MS = 30_000;
+const { start } = usePoll(POLL_MS, { only: ['universalJobsheet'], showProgress: false }, { autoStart: false });
+
+onMounted(() => {
+    if (enabled.value) {
+        start();
+    }
+});
 
 const filter = ref<'all' | JobType>('all');
 const mineOnly = ref(false);

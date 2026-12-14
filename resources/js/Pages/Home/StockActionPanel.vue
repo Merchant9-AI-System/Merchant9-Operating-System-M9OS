@@ -344,7 +344,8 @@ function visitFeed(query: Record<string, unknown>): void {
 // `silent` = muat semula di latar belakang tanpa menyuramkan senarai (selepas tindakan butang; baris sudah dikemas kini di pelayar).
 function refresh(silent = false): void {
     router.reload({
-        only: ['stockAction'],
+        // Processed Jobsheet (jika dipasang) dimuat semula sekali supaya tindakan yang baru dibuat terus kelihatan di situ.
+        only: has('u_jobsheet') ? ['stockAction', 'universalJobsheet'] : ['stockAction'],
         onStart: () => (loading.value = !silent),
         onFinish: () => {
             loading.value = false;
