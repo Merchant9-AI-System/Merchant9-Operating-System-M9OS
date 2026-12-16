@@ -278,7 +278,7 @@ class RestockBySize extends Page implements HasTable
                                 ->warning()
                                 ->actions([
                                     Action::make('gotoPage')->label('View')
-                                        ->url(route('filament.admin.pages.restock-by-size'))
+                                        ->url(route('filament.admin.pages.restock-by-size', [], false))
                                         ->button(),
                                 ])
                                 ->sendToDatabase($recipients);

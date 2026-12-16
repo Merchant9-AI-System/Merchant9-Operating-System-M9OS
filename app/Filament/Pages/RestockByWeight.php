@@ -276,7 +276,7 @@ class RestockByWeight extends Page implements HasTable
                                 ->warning()
                                 ->actions([
                                     Action::make('gotoPage')->label('View')
-                                        ->url(route('filament.admin.pages.restock-by-weight'))
+                                        ->url(route('filament.admin.pages.restock-by-weight', [], false))
                                         ->button(),
                                 ])
                                 ->sendToDatabase($recipients);

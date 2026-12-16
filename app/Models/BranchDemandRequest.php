@@ -110,7 +110,7 @@ class BranchDemandRequest extends Model
             ->actions([
                 Action::make('gotoPage')
                     ->label('Semak')
-                    ->url(route('back-office-actions.index')) // , ['branch' => $this->store_code]
+                    ->url(route('back-office-actions.index', [], false)) // laluan relatif (tanpa domain): notifikasi disimpan dlm DB, jadi tak terikat domain lama
                     ->button(),
             ])
             ->sendToDatabase($reviewers);

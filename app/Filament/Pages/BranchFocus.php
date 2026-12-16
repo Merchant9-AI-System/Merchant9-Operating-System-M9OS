@@ -267,7 +267,7 @@ class BranchFocus extends Page implements HasTable
                                 ->warning()
                                 ->actions([
                                     Action::make('gotoPage')->label('View')
-                                        ->url(route('filament.admin.pages.branch-focus'))
+                                        ->url(route('filament.admin.pages.branch-focus', [], false))
                                         ->button(),
                                 ])
                                 ->sendToDatabase($recipients);

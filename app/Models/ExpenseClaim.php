@@ -174,7 +174,7 @@ class ExpenseClaim extends Model
             ->actions([
                 Action::make('gotoPage')
                     ->label('Semak')
-                    ->url(route('filament.admin.resources.expense-claims.view', ['record' => $this->getKey()]))
+                    ->url(route('filament.admin.resources.expense-claims.view', ['record' => $this->getKey()], false))
                     ->button(),
             ])
             ->sendToDatabase($approvers);

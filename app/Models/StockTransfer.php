@@ -69,7 +69,7 @@ class StockTransfer extends Model
         $toStore = trim((string) $this->to_store);
         $sizeWeight = $this->sizeWeightLabel();
 
-        $viewUrl = route('filament.admin.resources.stock-transfers.view', ['record' => $this->getKey()]);
+        $viewUrl = route('filament.admin.resources.stock-transfers.view', ['record' => $this->getKey()], false);
         $viewAction = Action::make('gotoPage')->label('Lihat')->url($viewUrl)->button();
 
         $originStaff = User::where('store_code', $fromStore)->get();
