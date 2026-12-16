@@ -100,6 +100,56 @@ class StockSnapshotter
             ->map(fn ($g) => round((float) $g, 2))->all();
     }
 
+    /**
+     * Berat emas yang MASUK stok mengikut hari ("stock in"). Skop null (semua cawangan) = barang baharu masuk syarikat: tarikh pembelian
+     * (PurchDate) - transfer antara cawangan tak dikira kerana hanya memindahkan stok dalam syarikat. Skop cawangan = semua penerimaan di
+     * cawangan itu: tarikh diterima (ReceivedDate, jika tiada PurchDate) termasuk transfer masuk. Keping yang sudah dijual masih ada dlm
+     * cermin, jadi sejarah lengkap (kecuali keping yang dipadam / dipindah cawangan sebelum dijual).
+     *
+     * @param  array<int, string>|null  $stores  kod huruf besar; null = semua cawangan
+     * @return array<string, float> 'Y-m-d' => gram
+     */
+    public static function stockInByDay(Carbon $from, Carbon $to, ?array $stores = null): array
+    {
+        return array_map(fn (array $row) => $row['total'], self::stockInByDayAndType($from, $to, $stores));
+    }
+
+    /**
+     * Seperti stockInByDay() tetapi dipecah mengikut jenis:
+     *  - supplier: dibeli daripada supplier (VendorCode sebenar);
+     *  - other: bukan daripada supplier (VendorCode kosong / '.') - cth. keping masuk semula, buyback atau kemasukan manual;
+     *  - transfer: (skop cawangan sahaja) diterima di cawangan SELEPAS hari ia dibeli = dipindah masuk daripada cawangan lain / HQ.
+     *
+     * @param  array<int, string>|null  $stores
+     * @return array<string, array{total: float, supplier: float, other: float, transfer: float}>
+     */
+    public static function stockInByDayAndType(Carbon $from, Carbon $to, ?array $stores = null): array
+    {
+        $date = $stores === null ? 'PurchDate' : 'COALESCE(ReceivedDate, PurchDate)';
+        $other = "TRIM(COALESCE(VendorCode, '')) IN ('', '.')";
+        $transfer = $stores === null ? '0' : "(NOT ($other) AND ReceivedDate IS NOT NULL AND PurchDate IS NOT NULL AND DATE(ReceivedDate) > DATE(PurchDate))";
+
+        $query = self::pieces()
+            ->whereRaw("$date IS NOT NULL")
+            ->whereRaw("$date BETWEEN ? AND ?", [$from->copy()->startOfDay()->toDateTimeString(), $to->copy()->endOfDay()->toDateTimeString()]);
+
+        if ($stores !== null) {
+            $query->whereIn(DB::raw('UPPER(RTRIM(StoreCode))'), $stores);
+        }
+
+        return $query
+            ->selectRaw("DATE($date) AS day, SUM(GoldWeight) AS total, SUM(CASE WHEN $other THEN GoldWeight ELSE 0 END) AS other, SUM(CASE WHEN $transfer THEN GoldWeight ELSE 0 END) AS transfer")
+            ->groupByRaw("DATE($date)")
+            ->get()
+            ->mapWithKeys(fn ($row) => [(string) $row->day => [
+                'total' => round((float) $row->total, 2),
+                'supplier' => round((float) $row->total - (float) $row->other - (float) $row->transfer, 2),
+                'other' => round((float) $row->other, 2),
+                'transfer' => round((float) $row->transfer, 2),
+            ]])
+            ->all();
+    }
+
     /** Simpan snapshot stok SEMASA bagi tarikh `$date` (menggantikan snapshot sebenar hari itu; anggaran 'ALL' hari itu dipadam). */
     public static function capture(Carbon $date): int
     {

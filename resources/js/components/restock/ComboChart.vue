@@ -17,6 +17,10 @@ const props = withDefaults(
         data: Row[];
         xKey: string;
         bar: ChartSeries;
+        // Bar kedua (cth. stok masuk) bersebelahan bar pertama pada paksi yang sama.
+        bar2?: ChartSeries;
+        // Pecahan bar2 (cth. jenis stok masuk) - hanya dipaparkan sebagai baris tambahan pada tooltip (nilai > 0).
+        bar2Details?: ChartSeries[];
         line: ChartSeries;
         height?: number;
         // Satu paksi sahaja (bar & garis pada skala yang sama, bermula dari 0) - ganti dua paksi bebas.
@@ -27,7 +31,7 @@ const props = withDefaults(
         estimateKey?: string;
         estimateSeries?: 'bar' | 'line';
     }>(),
-    { height: 260, singleAxis: false, softArea: false, estimateKey: undefined, estimateSeries: 'line' },
+    { height: 260, bar2: undefined, bar2Details: () => [], singleAxis: false, softArea: false, estimateKey: undefined, estimateSeries: 'line' },
 );
 
 const margin = computed(() => ({ top: 8, bottom: 24, left: props.singleAxis ? 60 : 48, right: props.singleAxis ? 8 : 56 }));
@@ -36,7 +40,7 @@ const labels = computed(() => props.data.map((row) => String(row[props.xKey])));
 const x = (_: Row, index: number) => index;
 const xDomain = computed<[number, number]>(() => [-0.5, props.data.length - 0.5]);
 
-const barMax = computed(() => Math.max(...props.data.map((row) => Number(row[props.bar.key] ?? 0)), 1));
+const barMax = computed(() => Math.max(...props.data.flatMap((row) => [Number(row[props.bar.key] ?? 0), props.bar2 ? Number(row[props.bar2.key] ?? 0) : 0]), 1));
 
 // Julat garis (dengan sedikit ruang atas-bawah supaya garis tidak melekat pada tepi).
 const lineDomain = computed<[number, number]>(() => {
@@ -54,6 +58,9 @@ const lineDomain = computed<[number, number]>(() => {
 });
 
 const barY = (row: Row) => Number(row[props.bar.key] ?? 0);
+const bar2Y = (row: Row) => (props.bar2 ? Number(row[props.bar2.key] ?? 0) : 0);
+const barYs = computed(() => (props.bar2 ? [barY, bar2Y] : [barY]));
+const barColors = computed(() => (props.bar2 ? [props.bar.color, props.bar2.color] : [props.bar.color]));
 const sharedMax = computed(() => Math.max(barMax.value, ...props.data.map((row) => (typeof row[props.line.key] === 'number' ? (row[props.line.key] as number) : 0))));
 const barDomain = computed<[number, number]>(() => [0, props.singleAxis ? sharedMax.value : barMax.value]);
 const activeLineDomain = computed<[number, number]>(() => (props.singleAxis ? [0, sharedMax.value] : lineDomain.value));
@@ -78,6 +85,8 @@ const template = (row: Row) => {
 
     return tooltipHtml(String(row[props.xKey]), [
         { label: props.bar.label + note('bar'), color: props.bar.color, value: format(Number(row[props.bar.key] ?? 0)) },
+        ...(props.bar2 ? [{ label: props.bar2.label, color: props.bar2.color, value: format(Number(row[props.bar2.key] ?? 0)) }] : []),
+        ...(props.bar2Details ?? []).filter((detail) => Number(row[detail.key] ?? 0) > 0).map((detail) => ({ label: `\u00A0\u00A0${detail.label}`, color: detail.color, value: format(Number(row[detail.key] ?? 0)) })),
         { label: props.line.label + note('line'), color: props.line.color, value: typeof lineValue === 'number' ? format(lineValue) : '-' },
     ]);
 };
@@ -102,11 +111,11 @@ const template = (row: Row) => {
 
             <div class="absolute inset-0" :class="softArea ? 'z-10' : 'z-0'">
                 <VisXYContainer :data="data" :height="height" :margin="margin" :auto-margin="false" :x-domain="xDomain" :y-domain="barDomain">
-                    <VisGroupedBar :x="x" :y="barY" :color="bar.color" :rounded-corners="2" :bar-padding="0.25" />
+                    <VisGroupedBar :x="x" :y="barYs" :color="barColors" :rounded-corners="2" :bar-padding="0.25" :group-padding="0.15" />
                     <VisAxis type="x" :tick-values="tickValues" :tick-format="xTick" :grid-line="false" :domain-line="false" :tick-line="false" />
                     <VisAxis type="y" :num-ticks="4" :tick-format="tick" :domain-line="false" :tick-line="false" />
                     <template v-if="softArea">
-                        <VisCrosshair :template="template" :color="[bar.color, line.color]" :x="x" :y="[barY, lineY]" />
+                        <VisCrosshair :template="template" :color="[...barColors, line.color]" :x="x" :y="[...barYs, lineY]" />
                         <VisTooltip />
                     </template>
                 </VisXYContainer>
@@ -117,6 +126,10 @@ const template = (row: Row) => {
             <li class="flex items-center gap-1.5">
                 <span class="size-2 rounded-sm" :style="{ background: bar.color }" aria-hidden="true" />
                 {{ bar.label }}<template v-if="!singleAxis"> (paksi kiri)</template>
+            </li>
+            <li v-if="bar2" class="flex items-center gap-1.5">
+                <span class="size-2 rounded-sm" :style="{ background: bar2.color }" aria-hidden="true" />
+                {{ bar2.label }}<template v-if="!singleAxis"> (paksi kiri)</template>
             </li>
             <li class="flex items-center gap-1.5">
                 <span class="size-2 rounded-full" :style="{ background: line.color }" aria-hidden="true" />

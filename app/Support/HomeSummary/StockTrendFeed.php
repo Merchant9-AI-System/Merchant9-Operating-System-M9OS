@@ -7,7 +7,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Panel "Jualan vs Stok Harian": satu baris setiap hari - berat emas dijual (cermin, ikut SalesDate) dan stok hujung hari (gram).
+ * Panel "Jualan vs Stok Harian": satu baris setiap hari - berat emas dijual (cermin, ikut SalesDate), berat emas masuk stok (stock in - StockSnapshotter::stockInByDay) dan stok hujung hari (gram).
  *
  * Stok datang drpd jadual daily_stock_snapshots (rujuk StockSnapshotter): snapshot sebenar mengikut cawangan; bagi hari sebelum
  * snapshot wujud, anggaran (is_estimate): jumlah syarikat bagi semua cawangan, atau jumlah anggaran cawangan dalam skop. Skop terpilih menggunakan anggaran setiap cawangan (kaitan keping dgn cawangan SEMASA - kurang tepat bagi cawangan yang banyak memindah keluar).
@@ -34,7 +34,7 @@ class StockTrendFeed
         $from = $to->copy()->subDays($days - 1);
 
         return Cache::remember(
-            'home:stock-trend:v1:'.$days.':'.md5(json_encode($scope)).':'.$to->toDateString(),
+            'home:stock-trend:v3:'.$days.':'.md5(json_encode($scope)).':'.$to->toDateString(),
             now()->addMinutes(self::CACHE_MINUTES),
             fn () => $this->build($scope, $from, $to, $stores),
         );
@@ -48,6 +48,7 @@ class StockTrendFeed
     private function build(?array $scope, Carbon $from, Carbon $to, ?array $stores): array
     {
         $sales = StockSnapshotter::soldByDay($from, $to, $scope);
+        $stockIn = StockSnapshotter::stockInByDayAndType($from, $to, $scope);
         $stock = $this->stockByDay($scope, $from, $to);
 
         $rows = [];
@@ -58,6 +59,10 @@ class StockTrendFeed
                 'date' => $key,
                 'label' => $day->format('d/m'),
                 'sold_g' => round((float) ($sales[$key] ?? 0), 2),
+                'in_g' => $stockIn[$key]['total'] ?? 0.0,
+                'in_supplier_g' => $stockIn[$key]['supplier'] ?? 0.0,
+                'in_other_g' => $stockIn[$key]['other'] ?? 0.0,
+                'in_transfer_g' => $stockIn[$key]['transfer'] ?? 0.0,
                 'stock_g' => $stock[$key]['g'] ?? null,
                 'estimate' => $stock[$key]['estimate'] ?? false,
             ];
@@ -75,6 +80,15 @@ class StockTrendFeed
             'to' => $to->format('d/m/Y'),
             'rows' => $rows,
             'sold_total_g' => round($soldTotal, 2),
+            'in_total_g' => round(array_sum(array_column($rows, 'in_g')), 2),
+            // Pecahan jenis stok masuk (jumlah tempoh): supplier / bukan supplier / transfer masuk (cawangan sahaja).
+            'in_types' => [
+                ['key' => 'supplier', 'label' => 'Supplier', 'g' => round(array_sum(array_column($rows, 'in_supplier_g')), 2)],
+                ['key' => 'other', 'label' => 'Bukan supplier', 'g' => round(array_sum(array_column($rows, 'in_other_g')), 2)],
+                ['key' => 'transfer', 'label' => 'Transfer masuk', 'g' => round(array_sum(array_column($rows, 'in_transfer_g')), 2)],
+            ],
+            // company = pembelian baharu syarikat (semua cawangan); branch = semua penerimaan di cawangan dalam skop (termasuk transfer masuk).
+            'in_basis' => $scope === null ? 'company' : 'branch',
             'sold_avg_g' => count($rows) > 0 ? round($soldTotal / count($rows), 2) : 0.0,
             'stock_latest_g' => $last,
             'stock_change_g' => $first !== null && $last !== null ? round($last - $first, 2) : null,

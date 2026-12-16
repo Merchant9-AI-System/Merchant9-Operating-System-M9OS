@@ -4,6 +4,7 @@ export const CHART_COLORS = {
     restock: '#f59e0b',
     stock: '#0ea5e9',
     sold: '#f59e0b',
+    stockIn: '#22c55e',
     target: '#94a3b8',
 } as const;
 

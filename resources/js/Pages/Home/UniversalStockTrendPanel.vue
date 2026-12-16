@@ -18,6 +18,10 @@ interface TrendRow {
     date: string;
     label: string;
     sold_g: number;
+    in_g: number;
+    in_supplier_g: number;
+    in_other_g: number;
+    in_transfer_g: number;
     stock_g: number | null;
     estimate: boolean;
 }
@@ -30,6 +34,9 @@ interface Trend {
     rows: TrendRow[];
     sold_total_g: number;
     sold_avg_g: number;
+    in_total_g: number;
+    in_basis: 'company' | 'branch';
+    in_types: { key: 'supplier' | 'other' | 'transfer'; label: string; g: number }[];
     stock_latest_g: number | null;
     stock_change_g: number | null;
     has_estimate: boolean;
@@ -50,6 +57,13 @@ const grams = (value: number | null): string => (value === null ? '-' : value.to
 const signed = (value: number | null): string => (value === null ? '-' : (value > 0 ? '+' : '') + grams(value));
 
 const salesSeries = { key: 'sold_g', label: 'Jualan (g)', color: CHART_COLORS.sold };
+const stockInSeries = { key: 'in_g', label: 'Stok masuk (g)', color: CHART_COLORS.stockIn };
+// Pecahan jenis stok masuk (tooltip sahaja; bar tetap satu).
+const stockInDetails = [
+    { key: 'in_supplier_g', label: 'Supplier', color: CHART_COLORS.stockIn },
+    { key: 'in_other_g', label: 'Bukan supplier', color: '#a3e635' },
+    { key: 'in_transfer_g', label: 'Transfer masuk', color: '#14b8a6' },
+];
 const stockSeries = { key: 'stock_g', label: 'Stok (g)', color: CHART_COLORS.stock };
 // Skop terpilih tanpa anggaran: stok hanya ada dari hari snapshot sebenar pertama (bertambah satu titik setiap hari).
 const dmy = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '');
@@ -69,6 +83,21 @@ const estimateHint = computed(() => ({
     tip: 'Jangan guna angka anggaran sebagai angka rasmi. Tooltip menanda "(anggaran)" pada hari berkenaan.',
 }));
 
+// Penerangan "stok masuk": takrif bergantung pada skop (semua cawangan = pembelian baharu; satu cawangan = semua penerimaan).
+const stockInHint = computed(() =>
+    data.value?.in_basis === 'branch'
+        ? {
+              title: 'Stok masuk · cawangan',
+              body: 'Berat emas yang diterima di cawangan dalam skop pada hari itu, termasuk transfer masuk daripada cawangan lain / HQ (ikut tarikh diterima).',
+              tip: 'Jenis: Supplier (dibeli daripada supplier), Bukan supplier (tiada kod supplier, cth. kemasukan manual / keping masuk semula) dan Transfer masuk (diterima selepas hari ia dibeli). Bila memilih beberapa cawangan, transfer antara cawangan itu dikira di kedua-duanya. Pilih "Semua cawangan" untuk melihat pembelian baharu syarikat sahaja.',
+          }
+        : {
+              title: 'Stok masuk · syarikat',
+              body: 'Berat emas barang baharu yang masuk syarikat pada hari itu (ikut tarikh pembelian keping). Transfer antara cawangan tidak dikira kerana ia hanya memindahkan stok dalam syarikat.',
+              tip: 'Jenis: Supplier dan Bukan supplier (tiada kod supplier, cth. kemasukan manual / keping masuk semula). Pilih satu cawangan untuk melihat semua penerimaan di cawangan itu, termasuk transfer masuk.',
+          },
+);
+
 // Ringkasan di kepala kad (kanan).
 const stats = computed(() => {
     const d = data.value;
@@ -80,6 +109,7 @@ const stats = computed(() => {
     return [
         { label: `Jualan ${d.days} hari`, value: grams(d.sold_total_g), tone: 'text-[var(--h-fg)]' },
         { label: 'Purata sehari', value: grams(d.sold_avg_g), tone: 'text-[var(--h-fg)]' },
+        { label: `Stok masuk ${d.days} hari`, value: grams(d.in_total_g), tone: 'text-[var(--h-good)]', sub: d.in_types.filter((type) => type.g > 0).map((type) => `${type.label} ${type.g.toLocaleString('en-MY', { maximumFractionDigits: 0 })}`).join(' · ') },
         { label: 'Stok terkini', value: grams(d.stock_latest_g), tone: 'text-[var(--h-fg)]' },
         { label: 'Perubahan stok', value: signed(d.stock_change_g), tone: (d.stock_change_g ?? 0) < 0 ? 'text-[var(--h-warn)]' : 'text-[var(--h-good)]' },
     ];
@@ -167,10 +197,11 @@ function reload(params: { days?: number; store?: string }): void {
                     <div class="flex flex-col lg:flex-row">
                         <div class="flex flex-1 flex-col justify-center gap-2 px-5 py-4">
                             <div class="flex flex-col gap-0.5">
-                                <span class="text-sm font-medium text-[var(--h-fg)]">Jualan vs stok emas harian</span>
+                                <span class="text-sm font-medium text-[var(--h-fg)]">Jualan, stok masuk dan stok emas harian</span>
                                 <span class="text-xs text-[var(--h-muted)]">{{ data.from }} - {{ data.to }} · gram, bar emas dikecualikan</span>
                             </div>
-                            <div v-if="data.real_from || data.estimate_to" class="flex flex-wrap items-center gap-2 text-[11px]">
+                            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                                <StockBadgeHint :text="data.in_basis === 'branch' ? 'Stok masuk · cawangan' : 'Stok masuk · syarikat'" badge-class="bg-[var(--h-fill)] text-[var(--h-soft)]" :hint="stockInHint" />
                                 <StockBadgeHint
                                     v-if="data.estimate_to"
                                     :text="`Anggaran · ${data.rows[0] ? dmy(data.rows[0].date) : ''} - ${dmy(data.estimate_to)}`"
@@ -186,10 +217,11 @@ function reload(params: { days?: number; store?: string }): void {
                             </div>
                         </div>
 
-                        <dl class="grid grid-cols-2 border-t border-[var(--h-line)] sm:grid-cols-4 lg:flex lg:border-t-0">
+                        <dl class="grid grid-cols-2 border-t border-[var(--h-line)] sm:grid-cols-5 lg:flex lg:border-t-0">
                             <div v-for="(stat, index) in stats" :key="stat.label" class="flex min-w-32 flex-col justify-center gap-1 border-[var(--h-line)] px-5 py-4 lg:border-l" :class="[index % 2 === 1 && 'border-l', index > 0 && 'sm:border-l', index >= 2 && 'border-t sm:border-t-0 lg:border-t-0']">
                                 <dt class="text-xs text-[var(--h-muted)]">{{ stat.label }}</dt>
                                 <dd class="text-xl font-medium tabular-nums leading-none" :class="stat.tone">{{ stat.value }}</dd>
+                                <dd v-if="stat.sub" class="max-w-40 text-[10px] leading-tight text-[var(--h-muted)]">{{ stat.sub }}</dd>
                             </div>
                         </dl>
                     </div>
@@ -199,7 +231,7 @@ function reload(params: { days?: number; store?: string }): void {
                             <Switch v-model="dualAxis" aria-label="Dua paksi" />
                             Dua paksi
                         </label>
-                        <ComboChart :data="data.rows" x-key="label" :bar="salesSeries" :line="stockSeries" soft-area :height="280" :single-axis="!dualAxis" estimate-key="estimate" />
+                        <ComboChart :data="data.rows" x-key="label" :bar="salesSeries" :bar2="stockInSeries" :bar2-details="stockInDetails" :line="stockSeries" soft-area :height="280" :single-axis="!dualAxis" estimate-key="estimate" />
                         <p v-if="!hasStock" class="text-center text-xs text-[var(--h-muted)]">
                             Belum ada sejarah stok bagi skop ini. Snapshot harian bermula selepas segerak seterusnya.
                         </p>
