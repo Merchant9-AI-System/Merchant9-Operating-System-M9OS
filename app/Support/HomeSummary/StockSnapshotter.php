@@ -79,6 +79,39 @@ class StockSnapshotter
     }
 
     /**
+     * Butiran barang dalam transit (Status 5/7/8): satu baris setiap jenis + cawangan asal + destinasi. `oldest_days` = hari sejak
+     * kemas kini terakhir (LoanDate bagi pinjaman, jika tiada ModifiedDate) - anggaran tempoh dalam transit; nilai besar biasanya
+     * keping yang sebenarnya tersangkut (transit tidak ditutup di JEMiSys).
+     *
+     * @return array<int, array{type: string, from: string, to: string, pieces: int, weight_g: float, oldest_days: int|null}>
+     */
+    public static function transit(): array
+    {
+        $statuses = self::transitStatuses();
+
+        return self::pieces()
+            ->where('QtyOnHand', '>', 0)
+            ->whereRaw('TRIM(Status) IN ('.implode(',', array_fill(0, count($statuses), '?')).')', $statuses)
+            ->selectRaw("TRIM(Status) AS status, UPPER(RTRIM(StoreCode)) AS from_store, UPPER(RTRIM(COALESCE(NULLIF(RTRIM(TransferToStore), ''), LoanToStore, ''))) AS to_store, SUM(QtyOnHand) AS pieces, SUM(GoldWeight * QtyOnHand) AS weight_g, MAX(DATEDIFF(NOW(), COALESCE(LoanDate, ModifiedDate))) AS oldest_days")
+            ->groupByRaw("TRIM(Status), UPPER(RTRIM(StoreCode)), UPPER(RTRIM(COALESCE(NULLIF(RTRIM(TransferToStore), ''), LoanToStore, '')))")
+            ->orderByDesc('weight_g')
+            ->get()
+            ->map(fn ($row) => [
+                'type' => match ((string) $row->status) {
+                    JemisysInventoryStatus::LoanTransit->value => 'loan',
+                    JemisysInventoryStatus::LoanReturnTransit->value => 'loan_return',
+                    default => 'transfer',
+                },
+                'from' => (string) $row->from_store,
+                'to' => (string) $row->to_store,
+                'pieces' => (int) $row->pieces,
+                'weight_g' => round((float) $row->weight_g, 2),
+                'oldest_days' => $row->oldest_days === null ? null : max(0, (int) $row->oldest_days),
+            ])
+            ->all();
+    }
+
+    /**
      * Berat emas keping yang dijual (Status 0/9) mengikut hari jualan, bagi cawangan dalam skop (null = semua).
      *
      * @param  array<int, string>|null  $stores  kod huruf besar

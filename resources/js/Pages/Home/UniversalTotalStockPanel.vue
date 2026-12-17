@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { Deferred, usePage } from '@inertiajs/vue3';
 import { Warehouse } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import BlurFade from '@/components/inspira/BlurFade.vue';
 import SpotlightCard from '@/components/inspira/SpotlightCard.vue';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useHomeModules } from '@/lib/homeModules';
 
@@ -16,11 +17,23 @@ interface StockRow {
     share: number;
 }
 
+interface TransitRow {
+    type: 'transfer' | 'loan' | 'loan_return';
+    from: string;
+    to: string;
+    pieces: number;
+    weight_g: number;
+    oldest_days: number | null;
+    stuck: boolean;
+}
+
 interface TotalStock {
     scope_label: string;
     total_g: number;
     in_stores_g: number;
     transit_g: number;
+    transit_rows: TransitRow[];
+    transit_stuck_g: number;
     pieces: number;
     rows: StockRow[];
 }
@@ -32,6 +45,9 @@ const data = computed(() => page.props.universalTotalStock ?? null);
 
 const grams = (value: number): string => value.toLocaleString('en-MY', { maximumFractionDigits: 0 });
 const kilograms = (value: number): string => (value / 1000).toLocaleString('en-MY', { maximumFractionDigits: 2 });
+const TYPE_LABEL: Record<TransitRow['type'], string> = { transfer: 'Transfer', loan: 'Pinjaman', loan_return: 'Pulang pinjaman' };
+const transitOpen = ref(false);
+const movingG = computed(() => Math.max(0, (data.value?.transit_g ?? 0) - (data.value?.transit_stuck_g ?? 0)));
 const widest = computed(() => Math.max(...(data.value?.rows.map((row) => row.weight_g) ?? [0]), 1));
 </script>
 
@@ -73,7 +89,17 @@ const widest = computed(() => Math.max(...(data.value?.rows.map((row) => row.wei
                             </div>
                             <div v-if="data.transit_g > 0" class="flex flex-col">
                                 <dt class="text-[var(--h-muted)]">Dalam transit</dt>
-                                <dd class="tabular-nums text-[var(--h-soft)]">{{ grams(data.transit_g) }} g</dd>
+                                <dd>
+                                    <button
+                                        v-if="data.transit_rows.length > 0"
+                                        type="button"
+                                        class="tabular-nums text-[var(--h-soft)] underline decoration-dotted underline-offset-4 hover:text-[var(--h-fg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--h-gold)]"
+                                        @click="transitOpen = true"
+                                    >
+                                        {{ grams(data.transit_g) }} g
+                                    </button>
+                                    <span v-else class="tabular-nums text-[var(--h-soft)]">{{ grams(data.transit_g) }} g</span>
+                                </dd>
                             </div>
                         </dl>
                         <p class="text-[11px] text-[var(--h-faint)]">Berat emas (GoldWeight) stok sedia ada. Bar emas dikecualikan.</p>
@@ -98,5 +124,44 @@ const widest = computed(() => Math.max(...(data.value?.rows.map((row) => row.wei
                 </SpotlightCard>
             </BlurFade>
         </Deferred>
+
+        <!-- Butiran barang dalam transit: jenis, laluan, bilangan, berat dan tempoh tertua -->
+        <Dialog v-if="data" v-model:open="transitOpen">
+            <DialogContent class="sm:max-w-2xl">
+                <DialogHeader>
+                    <DialogTitle>Barang dalam transit</DialogTitle>
+                    <DialogDescription>
+                        {{ grams(data.transit_g) }} g: {{ grams(movingG) }} g sedang dalam perjalanan, {{ grams(data.transit_stuck_g) }} g kemungkinan tersangkut (lebih 30 hari, mungkin transit belum ditutup di JEMiSys).
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div class="max-h-[60vh] overflow-y-auto rounded-md border border-border">
+                    <table class="w-full text-sm">
+                        <thead class="sticky top-0 bg-card text-xs text-muted-foreground">
+                            <tr class="border-b border-border text-left">
+                                <th class="px-3 py-2 font-medium">Laluan</th>
+                                <th class="px-3 py-2 font-medium">Jenis</th>
+                                <th class="px-3 py-2 text-right font-medium">Unit</th>
+                                <th class="px-3 py-2 text-right font-medium">Berat</th>
+                                <th class="px-3 py-2 text-right font-medium">Tertua</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in data.transit_rows" :key="`${row.type}|${row.from}|${row.to}`" class="border-b border-border last:border-b-0" :class="row.stuck && 'text-muted-foreground'">
+                                <td class="px-3 py-2 font-medium">{{ row.from }} → {{ row.to || '-' }}</td>
+                                <td class="px-3 py-2 text-xs">{{ TYPE_LABEL[row.type] }}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ row.pieces.toLocaleString('en-MY') }}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ grams(row.weight_g) }} g</td>
+                                <td class="px-3 py-2 text-right tabular-nums">
+                                    <span v-if="row.oldest_days !== null">{{ row.oldest_days.toLocaleString('en-MY') }} hari</span>
+                                    <span v-if="row.stuck" class="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">Tersangkut?</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-xs text-muted-foreground">Tertua = hari sejak kemas kini terakhir keping tertua dalam laluan itu (anggaran tempoh dalam transit). Bar emas dikecualikan.</p>
+            </DialogContent>
+        </Dialog>
     </section>
 </template>
