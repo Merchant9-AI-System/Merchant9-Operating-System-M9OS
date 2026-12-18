@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useHomeModules } from '@/lib/homeModules';
 import BranchOverviewCard from './BranchOverviewCard.vue';
 import ChecklistPanel from './ChecklistPanel.vue';
+import ClosingWacPanel from './ClosingWacPanel.vue';
 import StockActionPanel from './StockActionPanel.vue';
 import MonthlyTargetPanel from './MonthlyTargetPanel.vue';
 import StaffRankingPanel from './StaffRankingPanel.vue';
@@ -69,6 +70,7 @@ function changePeriod(period: string): void {
     <StockActionPanel v-if="shows('stock_action')" />
     <ProcessedJobsheetPanel v-if="shows('u_jobsheet')" />
     <!-- Modul universal (skop cawangan ditetapkan pentadbir; sesuai utk peranan tanpa cawangan). -->
+    <ClosingWacPanel v-if="shows('closing_wac')" />
     <UniversalTotalStockPanel v-if="shows('u_total_stock')" />
     <UniversalStockTrendPanel v-if="shows('u_stock_trend')" />
     <UniversalSummaryPanel v-if="shows('u_summary')" />

@@ -211,6 +211,7 @@ const ICON_BY_NAME: Record<string, Component> = {
     users: Users,
     'heart-pulse': HeartPulse,
     'package-check': PackageCheck,
+    coins: Coins,
 };
 
 // Modul terpasang utk pengguna (susun atur per peranan, urutan = urutan paparan) - tab dan urutan panel dibina drpd ini.

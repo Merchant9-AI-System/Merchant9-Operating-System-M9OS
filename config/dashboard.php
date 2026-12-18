@@ -27,6 +27,18 @@ return [
         'gold_reference_price_per_gram' => (float) env('DAP_GOLD_REFERENCE_PRICE', 538.50),
     ],
 
+    // Pool WAC (Own Stock) - rujuk App\Support\WacEstimate. Asas (daripada finance, "Pengiraan WAC 16 Dis 2026"): pembukaan 2025 dan Purchase
+    // jewellery Jan hingga Okt 2026 (`purchase_as_of` = 31 Okt). Pembelian SELEPAS tarikh itu dikira terus daripada JEMiSys TblJobSheet (App\Support\BoPurchase).
+    // `max_total` = had Total WAC.
+    'wac' => [
+        'opening_weight' => (float) env('WAC_OPENING_WEIGHT', 93115.36),
+        'opening_cost' => (float) env('WAC_OPENING_COST', 39764914.49),
+        'purchase_weight' => (float) env('WAC_PURCHASE_WEIGHT', 584683.145),
+        'purchase_cost' => (float) env('WAC_PURCHASE_COST', 316627842.83),
+        'purchase_as_of' => env('WAC_PURCHASE_AS_OF', '2026-10-31'),
+        'max_total' => (float) env('WAC_MAX_TOTAL', 57000000),
+    ],
+
     // Threshold % beza (Physical Net Pure Gold vs Book Net Weight) utk status Gold Reconciliation -
     // rujuk App\Support\PhysicalGoldReconciliationCalculator.
     'physical_gold_balance' => [

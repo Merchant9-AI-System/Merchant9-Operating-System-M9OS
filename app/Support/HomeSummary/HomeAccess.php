@@ -17,7 +17,7 @@ use Spatie\Permission\Models\Role;
 class HomeAccess
 {
     /** Peranan yang dihidupkan secara lalai selagi super_admin belum menetapkan apa-apa. */
-    public const DEFAULT_ENABLED = ['leader_branch', 'ceo'];
+    public const DEFAULT_ENABLED = ['leader_branch', 'ceo', 'head_finance'];
 
     /**
      * Status on/off setiap peranan (nama peranan => bool), semua peranan termasuk super_admin.

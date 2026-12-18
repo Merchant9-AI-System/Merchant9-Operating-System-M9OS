@@ -23,7 +23,8 @@ class HomeLayout
             $role === BranchSection::ROLE => ['hq_directions', 'branch', 'checklist', 'target', 'ranking', 'stock_action', 'u_jobsheet', 'stock'],
             $role === 'manager' => ['u_total_stock', 'u_stock_trend', 'stock_action'],
             $role === SystemHealthSection::ROLE => ['system_health', 'ceo_alerts', 'ceo_sales'],
-            $role === 'ceo' => ['u_total_stock', 'u_stock_trend', 'ceo_sales', 'ceo_finance', 'ceo_alerts', 'stock_action'],
+            $role === 'ceo' => ['closing_wac', 'u_total_stock', 'u_stock_trend', 'ceo_sales', 'ceo_finance', 'ceo_alerts', 'stock_action'],
+            $role === 'head_finance' => ['closing_wac'],
             in_array($role, CeoSectionBase::ROLES, true) => ['ceo_sales', 'ceo_finance', 'ceo_alerts'],
             default => [],
         };

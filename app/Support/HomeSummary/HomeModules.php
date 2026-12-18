@@ -63,6 +63,8 @@ class HomeModules
             ['u_stock', 'Jualan & Stok (Cawangan)', 'boxes', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Terlaris dan perlu restock bagi gabungan cawangan.'],
             ['u_total_stock', 'Total Stok Semua Branch', 'warehouse', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Stok emas (gram) setiap cawangan dan barang dalam transit.'],
             ['u_jobsheet', 'Processed Jobsheet', 'clipboard-list', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Tindakan yang staf buat hari ini: permintaan stok, transfer (cipta/approve/terima/cancel) dan stop suggestion.'],
+            // Kewangan: hanya CEO dan head finance (super_admin untuk semakan) boleh memasangnya - rujuk HomeLayout::forUser().
+            ['closing_wac', 'Closing Stok & WAC', 'coins', self::KIND_PANEL, self::SCOPE_COMPANY, true, 'Total Closing berbanding had Total WAC, berat stok, harga purata WAC, Non-Weight dan pecahan pool.', ['ceo', 'head_finance', 'super_admin']],
             ['u_stock_trend', 'Jualan vs Stok Harian', 'chart-line', self::KIND_PANEL, self::SCOPE_FLEX, true, 'Carta berat emas dijual dan stok hujung hari (gram) mengikut hari.'],
         ];
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Support\HomeSummary\BranchSalesInsights;
 use App\Support\HomeSummary\BranchSection;
 use App\Support\HomeSummary\ChecklistFeed;
+use App\Support\HomeSummary\ClosingWacFeed;
 use App\Support\HomeSummary\HomeAccess;
 use App\Support\HomeSummary\HomeLayout;
 use App\Support\HomeSummary\HomeModules;
@@ -33,7 +34,7 @@ use Inertia\Response;
  */
 class HomeController extends Controller
 {
-    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking, StockActionFeed $stockAction, TotalStockFeed $totalStock, StockTrendFeed $stockTrend, ProcessedJobsheetFeed $jobsheet): Response|RedirectResponse
+    public function __invoke(Request $request, HomeSummary $summary, BranchSalesInsights $insights, HqDirectionFeed $directions, MonthlyTargetFeed $targets, StaffRankingFeed $ranking, ChecklistFeed $checklist, UniversalSummaryFeed $uSummary, UniversalTargetFeed $uTarget, UniversalRankingFeed $uRanking, StockActionFeed $stockAction, ClosingWacFeed $closingWac, TotalStockFeed $totalStock, StockTrendFeed $stockTrend, ProcessedJobsheetFeed $jobsheet): Response|RedirectResponse
     {
         $user = $request->user();
 
@@ -104,6 +105,8 @@ class HomeController extends Controller
             'universalRanking' => $has('u_ranking') ? Inertia::defer(fn () => $uRanking->forStores($storesOf('u_ranking'), $rankingPeriod), 'u-ranking') : null,
             // Total stok emas (gram) setiap cawangan + transit, dan carta jualan vs stok harian (?trend_days=30|60|90) - rujuk TotalStockFeed / StockTrendFeed.
             'universalTotalStock' => $has('u_total_stock') ? Inertia::defer(fn () => $totalStock->forStores($storesOf('u_total_stock')), 'u-total-stock') : null,
+            // Closing stok & WAC (CEO / head finance): Total Closing vs had, jadual holder, pecahan pool - rujuk ClosingWacFeed.
+            'closingWac' => $has('closing_wac') ? Inertia::defer(fn () => $closingWac->get(), 'closing-wac') : null,
             'trendDays' => $trendDays,
             'trendStore' => $trendStore,
             'trendStores' => $trendStores,
