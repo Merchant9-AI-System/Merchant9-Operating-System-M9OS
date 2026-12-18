@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Filament\Support\RawJs;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\HtmlString;
 
@@ -48,9 +49,7 @@ class DailyAssetPositionForm
                                         $set('opening_stock_weight', DailyAssetPosition::closingStockBefore($get('entry_date')) ?? 0);
                                     }
                                 }),
-                            TextInput::make('opening_stock_weight')
-                                ->label('Opening Stock Weight (g)')
-                                ->numeric()
+                            static::money(TextInput::make('opening_stock_weight')->label('Opening Stock Weight (g)'))
                                 ->required()
                                 ->live(onBlur: true)
                                 ->placeholder(fn () => DailyAssetPosition::closingStockBefore(null) ?? 0),
@@ -79,12 +78,12 @@ class DailyAssetPositionForm
                 Section::make('Stok Masuk (Stock In)')
                     ->schema([
                         Grid::make(3)->schema([
-                            TextInput::make('new_stock')->label('New Stock (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('used_gold')->label('Used Gold (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('gold_bar')->label('Gold Bar (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('unpaid_unreceived_bar')->label('Unpaid Unreceived Bar (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('paid_unreceived_bar')->label('Paid Unreceived Bar (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('loan_received')->label('Loan Received (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('new_stock')->label('New Stock (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('used_gold')->label('Used Gold (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('gold_bar')->label('Gold Bar (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('unpaid_unreceived_bar')->label('Unpaid Unreceived Bar (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('paid_unreceived_bar')->label('Paid Unreceived Bar (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('loan_received')->label('Loan Received (g)'))->placeholder(0)->required()->live(onBlur: true),
                         ]),
                         Placeholder::make('total_stock_in_preview')
                             ->label('Total Stock In (auto)')
@@ -95,11 +94,11 @@ class DailyAssetPositionForm
                 Section::make('Stok Keluar (Stock Out)')
                     ->schema([
                         Grid::make(3)->schema([
-                            TextInput::make('sales')->label('Sales (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('payment_to_supplier')->label('Payment To Supplier (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('stock_out_return')->label('Stock Out / Return (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('loss_from_melting')->label('Loss From Melting (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('loan_out')->label('Loan Out (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('sales')->label('Sales (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('payment_to_supplier')->label('Payment To Supplier (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('stock_out_return')->label('Stock Out / Return (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('loss_from_melting')->label('Loss From Melting (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('loan_out')->label('Loan Out (g)'))->placeholder(0)->required()->live(onBlur: true),
                         ]),
                         Placeholder::make('total_stock_out_preview')
                             ->label('Total Stock Out (auto)')
@@ -110,16 +109,14 @@ class DailyAssetPositionForm
                 Section::make('Tunai & Bank (RM)')
                     ->schema([
                         Grid::make(3)->schema([
-                            TextInput::make('ambank_balance')->label('Ambank Balance (RM)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('affin_balance')->label('Affin Balance (RM)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('cash')->label('Cash (RM)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('affin_rm')->label('Affin FD RM')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('od_affin')->label('Affin OD (RM)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('locked_gold_bar')->label('Unpaid Gold Bar RM')->numeric()->placeholder(0)->required(),
+                            static::money(TextInput::make('ambank_balance')->label('Ambank Balance (RM)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('affin_balance')->label('Affin Balance (RM)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('cash')->label('Cash (RM)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('affin_rm')->label('Affin FD RM'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('od_affin')->label('Affin OD (RM)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('locked_gold_bar')->label('Unpaid Gold Bar RM'))->placeholder(0)->required(),
                             // Pilihan: kosong disimpan sbg 0 (lajur NOT NULL default 0).
-                            TextInput::make('reserved_fund')
-                                ->label('Reserved Fund (RM)')
-                                ->numeric()
+                            static::money(TextInput::make('reserved_fund')->label('Reserved Fund (RM)'))
                                 ->placeholder(0)
                                 ->live(onBlur: true)
                                 ->dehydrateStateUsing(fn ($state) => filled($state) ? $state : 0),
@@ -141,13 +138,11 @@ class DailyAssetPositionForm
                 Section::make('Stok Penutup & Baki Bersih')
                     ->schema([
                         Grid::make(3)->schema([
-                            TextInput::make('closing_stock')
-                                ->label('Closing Stock (g) - dikeyin')
-                                ->numeric()
+                            static::money(TextInput::make('closing_stock')->label('Closing Stock (g) - dikeyin'))
                                 ->required()
                                 ->live(onBlur: true),
-                            TextInput::make('supplier_hutang')->label('Supplier Hutang (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
-                            TextInput::make('supplier_overpaid')->label('Supplier Overpaid (g)')->numeric()->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('supplier_hutang')->label('Supplier Hutang (g)'))->placeholder(0)->required()->live(onBlur: true),
+                            static::money(TextInput::make('supplier_overpaid')->label('Supplier Overpaid (g)'))->placeholder(0)->required()->live(onBlur: true),
                         ]),
                         Placeholder::make('closing_stock_computed_preview')
                             ->label('Closing Stock ikut formula (Opening + In - Out)')
@@ -221,6 +216,18 @@ class DailyAssetPositionForm
             + (float) ($get('affin_balance') ?? 0)
             + (float) ($get('cash') ?? 0)
             + (float) ($get('affin_rm') ?? 0);
+    }
+
+    /**
+     * Medan RM dan gram: paparan berkoma ribuan + 2 perpuluhan semasa menaip (cth. 1,623,460.06; lajur decimal(.,2)). Koma DIBUANG sebelum nilai dihantar ke pelayan
+     * (stripCharacters), jadi state borang, $get() pratonton dan nilai simpanan kekal nombor biasa (1623460.06).
+     */
+    private static function money(TextInput $input): TextInput
+    {
+        return $input
+            ->mask(RawJs::make('$money($input, \'.\', \',\', 2)'))
+            ->stripCharacters(',')
+            ->numeric();
     }
 
     /**
