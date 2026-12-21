@@ -4,6 +4,7 @@ use App\Http\Controllers\BackOfficeActionsController;
 use App\Http\Controllers\BranchDemandEntryController;
 use App\Http\Controllers\BranchTargetController;
 use App\Http\Controllers\ChecklistToggleController;
+use App\Http\Controllers\ClosingWacLimitController;
 use App\Http\Controllers\ExpenseClaimController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\HomeStockPiecesController;
@@ -44,6 +45,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/home/stock-transfers/{transfer}/receive', [HomeStockTransferController::class, 'receive'])->middleware('throttle:60,1')->name('home.stock-transfers.receive');
     Route::post('/home/stock-transfers/bulk', [HomeStockTransferController::class, 'bulk'])->middleware('throttle:20,1')->name('home.stock-transfers.bulk');
     Route::post('/home/stock-transfers/{transfer}/cancel', [HomeStockTransferController::class, 'cancel'])->middleware('throttle:60,1')->name('home.stock-transfers.cancel');
+
+    // Seksyen "Closing Stok & WAC": ubah had maksimum Total WAC (rujuk ClosingWacLimitController).
+    Route::post('/home/closing-wac/limit', ClosingWacLimitController::class)->middleware('throttle:20,1')->name('home.closing-wac.limit');
 
     // Piece sebuah design (saiz + berat) untuk sheet Request / Order / Transfer - rujuk HomeStockPiecesController.
     Route::get('/home/stock-action/pieces', HomeStockPiecesController::class)->middleware('throttle:60,1')->name('home.stock-action.pieces');

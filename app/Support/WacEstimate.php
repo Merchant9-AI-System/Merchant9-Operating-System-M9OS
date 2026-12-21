@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Jemisys\InventoryPiece;
+use App\Models\WacLimitRevision;
 use Illuminate\Support\Carbon;
 
 /**
@@ -47,7 +48,7 @@ class WacEstimate
             deltaCost: self::num($jewellery['cost']),
             stockWeight: $closing['total']['weight'],
             nonWeight: $nonWeight ?? self::nonWeightByHolder(),
-            maxTotal: self::num($cfg['max_total']),
+            maxTotal: WacLimitRevision::currentMaxTotal(),
         ) + [
             'stock_as_of' => $closing['as_of'] ?? null,
             'purchase_as_of' => $asOf,

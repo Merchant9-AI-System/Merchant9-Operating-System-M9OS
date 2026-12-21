@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { Deferred, usePage } from '@inertiajs/vue3';
-import { Coins } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { Deferred, useForm, usePage } from '@inertiajs/vue3';
+import { Coins, Pencil } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 import BlurFade from '@/components/inspira/BlurFade.vue';
 import SpotlightCard from '@/components/inspira/SpotlightCard.vue';
+import BarsChart from '@/components/restock/BarsChart.vue';
+import LinesChart from '@/components/restock/LinesChart.vue';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { CHART_COLORS } from '@/lib/chart';
 import { useHomeModules } from '@/lib/homeModules';
 import { cn } from '@/lib/utils';
 
@@ -52,6 +57,7 @@ interface ClosingWac {
     available: boolean;
     stock_as_of?: string | null;
     max_total?: number;
+    limit_history?: { old: number | null; new: number; remark: string; by: string | null; at: string }[];
     views?: { own: View; all: View };
     holders?: { holder: string; all: HolderFigures; own: HolderFigures }[];
     pool?: {
@@ -77,6 +83,33 @@ const data = computed(() => page.props.closingWac ?? null);
 
 const mode = ref<'own' | 'all'>('all');
 const poolOpen = ref(false);
+
+// Ubah had maksimum Total WAC (rujuk ClosingWacLimitController): disimpan dengan catatan wajib; selepas simpan, seksyen dimuat semula dengan had baharu.
+const limitOpen = ref(false);
+const limitForm = useForm({ max_total: '' as string | number, remark: '' });
+
+function openLimitDialog(): void {
+    limitForm.reset();
+    limitForm.clearErrors();
+    limitForm.max_total = data.value?.max_total ?? '';
+    limitOpen.value = true;
+}
+
+function submitLimit(): void {
+    limitForm.post('/home/closing-wac/limit', {
+        preserveScroll: true,
+        only: ['closingWac', 'flash', 'errors'],
+        onSuccess: () => {
+            limitOpen.value = false;
+        },
+    });
+}
+
+watch(limitOpen, (isOpen) => {
+    if (!isOpen) {
+        limitForm.clearErrors();
+    }
+});
 
 const current = computed<View | null>(() => data.value?.views?.[mode.value] ?? null);
 const over = computed(() => (current.value?.over_limit_by ?? 0) > 0);
@@ -110,6 +143,48 @@ const holderTotal = computed(() => holderRows.value.reduce((sum, h) => ({ weight
 
 const monthsTotal = computed(() => (data.value?.pool?.months ?? []).reduce((sum, m) => ({ weight: sum.weight + m.jewellery.weight, cost: sum.cost + m.jewellery.cost }), { weight: 0, cost: 0 }));
 const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
+
+// Carta 1 - nilai ikut holder (RM juta), bar bertindan: WAC (berat holder x harga purata) + Non-weight; holder terbesar dahulu.
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+const holderChart = computed(() =>
+    holderRows.value
+        .map((h) => ({ label: h.holder, wac: round2((h.weight * (current.value?.average_price ?? 0)) / 1_000_000), non_weight: round2(h.non_weight / 1_000_000) }))
+        .sort((a, b) => b.wac + b.non_weight - (a.wac + a.non_weight)),
+);
+const HOLDER_SERIES = [
+    { key: 'wac', label: 'WAC (RM j)', color: CHART_COLORS.stock },
+    { key: 'non_weight', label: 'Non-weight (RM j)', color: CHART_COLORS.sold },
+];
+
+// Carta 2 - harga purata WAC mengikut pembelian (RM/g): harga purata kumulatif selepas setiap komponen pool, berbanding harga beli komponen itu sendiri.
+const MONTHS_MS = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
+const poolChart = computed(() => {
+    const pool = data.value?.pool;
+
+    if (!pool) {
+        return [];
+    }
+
+    const baseMonth = MONTHS_MS[new Date(pool.base.as_of).getMonth()] ?? '';
+    const stages = [
+        { label: 'Pembukaan 2025', weight: pool.opening.weight, cost: pool.opening.cost },
+        { label: `Jan hingga ${baseMonth}`, weight: pool.base.weight, cost: pool.base.cost },
+        ...pool.months.map((m) => ({ label: m.label, weight: m.jewellery.weight, cost: m.jewellery.cost })),
+    ];
+    let weight = 0;
+    let cost = 0;
+
+    return stages.map((stage) => {
+        weight += stage.weight;
+        cost += stage.cost;
+
+        return { label: stage.label, average: round2(cost / weight), period: stage.weight > 0 ? round2(stage.cost / stage.weight) : 0 };
+    });
+});
+const POOL_SERIES = [
+    { key: 'average', label: 'Harga purata kumulatif (RM/g)', color: CHART_COLORS.stock },
+    { key: 'period', label: 'Harga beli tempoh itu (RM/g)', color: CHART_COLORS.sold },
+];
 </script>
 
 <template>
@@ -174,7 +249,17 @@ const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
                             </div>
                             <div class="flex justify-between text-[11px] text-[var(--h-muted)]">
                                 <span>RM0</span>
-                                <span>Had {{ million(data.max_total ?? 0) }} (maksimum)</span>
+                                <span class="inline-flex items-center gap-1.5">
+                                    Had {{ million(data.max_total ?? 0) }} (maksimum)
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[var(--h-soft)] transition-colors hover:bg-[var(--h-hover2)] hover:text-[var(--h-fg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--h-gold)]"
+                                        @click="openLimitDialog"
+                                    >
+                                        <Pencil class="size-3" />
+                                        Ubah had
+                                    </button>
+                                </span>
                                 <span class="tabular-nums">{{ usedPercent.toFixed(0) }}% daripada had</span>
                             </div>
                         </div>
@@ -215,7 +300,8 @@ const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
                             </p>
                         </div>
 
-                        <!-- Mengikut holder -->
+                        <!-- Mengikut holder: jadual + carta nilai ikut holder -->
+                        <div class="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
                         <div class="flex flex-col gap-1.5">
                             <h3 class="text-xs font-medium text-[var(--h-muted)]">Mengikut holder</h3>
                             <div class="overflow-x-auto">
@@ -249,6 +335,13 @@ const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
                             </p>
                         </div>
 
+                        <div class="flex flex-col gap-1.5">
+                            <h3 class="text-xs font-medium text-[var(--h-muted)]">Nilai ikut holder (RM juta)</h3>
+                            <BarsChart :data="holderChart" x-key="label" :series="HOLDER_SERIES" stacked :height="240" />
+                            <p class="text-[11px] text-[var(--h-faint)]">WAC = berat holder x harga purata RM{{ current.average_price.toFixed(2) }}/g. Non-weight di atasnya.</p>
+                        </div>
+                        </div>
+
                         <!-- Kejujuran data + pecahan pool -->
                         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--h-line)] pt-3">
                             <div class="flex flex-wrap gap-2">
@@ -270,6 +363,55 @@ const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
             </BlurFade>
         </Deferred>
 
+        <!-- Ubah had maksimum Total WAC -->
+        <Dialog v-if="data?.available" v-model:open="limitOpen">
+            <DialogContent class="sm:max-w-md">
+                <form class="flex flex-col gap-4" @submit.prevent="submitLimit">
+                    <DialogHeader>
+                        <DialogTitle>Ubah had maksimum Total WAC</DialogTitle>
+                        <DialogDescription>Bar had, berat maksimum dan kekurangan dikira semula dengan had baharu. Perubahan direkod bersama catatan.</DialogDescription>
+                    </DialogHeader>
+
+                    <div class="flex flex-col gap-1.5">
+                        <Label for="wac_max_total">Had maksimum (RM)</Label>
+                        <Input id="wac_max_total" v-model="limitForm.max_total" type="number" min="1" step="0.01" inputmode="decimal" required />
+                        <p v-if="Number(limitForm.max_total) > 0" class="text-xs text-muted-foreground">{{ million(Number(limitForm.max_total)) }}</p>
+                        <p v-if="limitForm.errors.max_total" class="text-xs text-destructive">{{ limitForm.errors.max_total }}</p>
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                        <Label for="wac_limit_remark">Catatan <span class="text-destructive">*</span></Label>
+                        <textarea
+                            id="wac_limit_remark"
+                            v-model="limitForm.remark"
+                            rows="3"
+                            maxlength="500"
+                            required
+                            placeholder="Sebab had diubah (wajib)"
+                            class="border-input bg-transparent dark:bg-input/30 min-h-16 w-full rounded-md border px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3"
+                        />
+                        <p v-if="limitForm.errors.remark" class="text-xs text-destructive">{{ limitForm.errors.remark }}</p>
+                    </div>
+
+                    <div v-if="data.limit_history?.length" class="flex flex-col gap-1">
+                        <h4 class="text-xs font-medium text-muted-foreground">Perubahan terkini</h4>
+                        <ul class="flex max-h-32 flex-col gap-1 overflow-y-auto text-xs">
+                            <li v-for="(h, index) in data.limit_history" :key="index" class="rounded bg-muted/40 px-2 py-1">
+                                <span class="tabular-nums">{{ h.old === null ? '-' : million(h.old) }} → {{ million(h.new) }}</span>
+                                <span class="text-muted-foreground"> · {{ h.by ?? '-' }} · {{ h.at }}</span>
+                                <span class="block text-muted-foreground">{{ h.remark }}</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <DialogFooter>
+                        <Button type="button" variant="outline" @click="limitOpen = false">Batal</Button>
+                        <Button type="submit" :disabled="limitForm.processing">{{ limitForm.processing ? 'Menyimpan...' : 'Simpan' }}</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+
         <!-- Pecahan pool WAC: baris yang membentuk harga purata, dan apa yang tidak masuk pool -->
         <Dialog v-if="data?.pool" v-model:open="poolOpen">
             <DialogContent class="sm:max-w-2xl">
@@ -279,6 +421,10 @@ const BADGE = 'rounded px-2 py-0.5 text-[11px] font-medium';
                 </DialogHeader>
 
                 <div class="max-h-[60vh] overflow-y-auto">
+                    <h4 class="mb-1 text-xs font-medium text-muted-foreground">Harga purata WAC mengikut pembelian (RM/g)</h4>
+                    <LinesChart :data="poolChart" x-key="label" :series="POOL_SERIES" :height="200" />
+                    <p class="mb-4 mt-1 text-xs text-muted-foreground">Harga purata turun apabila pembelian yang lebih murah masuk pool; pembukaan 2025 paling rendah kerana dibeli pada harga lama.</p>
+
                     <table class="w-full text-sm">
                         <thead class="text-right text-xs text-muted-foreground">
                             <tr>

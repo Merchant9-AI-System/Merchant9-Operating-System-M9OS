@@ -2,6 +2,7 @@
 
 namespace App\Support\HomeSummary;
 
+use App\Models\WacLimitRevision;
 use App\Support\BoPurchase;
 use App\Support\ClosingStockSummary;
 use App\Support\WacEstimate;
@@ -94,7 +95,8 @@ class ClosingWacFeed
         return [
             'available' => true,
             'stock_as_of' => $closing['as_of'],
-            'max_total' => (float) $cfg['max_total'],
+            'max_total' => (float) WacLimitRevision::currentMaxTotal(),
+            'limit_history' => $this->limitHistory(),
             'views' => [
                 'own' => $this->view($ownEstimate, $own['cost']),
                 'all' => $this->view($allEstimate, $closing['total']['cost']),
@@ -109,6 +111,24 @@ class ClosingWacFeed
                 'purchase_jobsheets' => $merged[BoPurchase::JEWELLERY]['jobsheets'],
             ],
         ];
+    }
+
+    /**
+     * Lima perubahan had terkini (terbaru dahulu) untuk dialog "Ubah had".
+     *
+     * @return list<array{old: float|null, new: float, remark: string, by: string|null, at: string}>
+     */
+    private function limitHistory(): array
+    {
+        return WacLimitRevision::query()->latest('id')->limit(5)->get()
+            ->map(fn (WacLimitRevision $r) => [
+                'old' => $r->old_max_total === null ? null : (float) $r->old_max_total,
+                'new' => (float) $r->new_max_total,
+                'remark' => $r->remark,
+                'by' => $r->changed_by_name,
+                'at' => $r->created_at->timezone('Asia/Kuala_Lumpur')->format('Y-m-d H:i'),
+            ])
+            ->all();
     }
 
     /**
