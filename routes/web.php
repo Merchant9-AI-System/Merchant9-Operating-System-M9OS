@@ -3,6 +3,8 @@
 use App\Http\Controllers\BackOfficeActionsController;
 use App\Http\Controllers\BranchDemandEntryController;
 use App\Http\Controllers\BranchTargetController;
+use App\Http\Controllers\ChecklistBulkController;
+use App\Http\Controllers\ChecklistPhotoController;
 use App\Http\Controllers\ChecklistToggleController;
 use App\Http\Controllers\ClosingWacLimitController;
 use App\Http\Controllers\ExpenseClaimController;
@@ -54,6 +56,8 @@ Route::middleware('auth')->group(function () {
 
     // Ketua cawangan menanda/menyahtanda item Daily Checklist hari ini (rujuk ChecklistToggleController).
     Route::post('/checklist/{item}', ChecklistToggleController::class)->name('checklist.toggle');
+    Route::post('/checklist', ChecklistBulkController::class)->middleware('throttle:30,1')->name('checklist.bulk');
+    Route::get('/checklist/photos/{completion}/{index}', ChecklistPhotoController::class)->whereNumber('index')->name('checklist.photo');
 
     Route::get('/branch-demand', [BranchDemandEntryController::class, 'create'])->name('branch-demand.create');
     Route::get('/branch-demand/current-items', [BranchDemandEntryController::class, 'currentItems'])->name('branch-demand.current-items');

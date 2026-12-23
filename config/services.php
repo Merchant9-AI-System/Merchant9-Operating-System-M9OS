@@ -39,6 +39,8 @@ return [
     // dengan INTERNAL_BO_SHARED_SECRET di .env kedaiemas.
     'kedaiemas' => [
         'used_gold_balance_url' => env('KEDAIEMAS_USED_GOLD_BALANCE_URL', 'https://uat.kedaiemas.my/api/used-gold-balance'),
+        // Angka Daily Report Used Gold terakhir (App\Support\UsedGoldDailyReportProvider).
+        'used_gold_report_url' => env('KEDAIEMAS_UG_DAILY_REPORT_URL', 'https://uat.kedaiemas.my/api/ug-daily-reports/latest'),
         'internal_token' => env('KEDAIEMAS_INTERNAL_TOKEN'),
     ],
 

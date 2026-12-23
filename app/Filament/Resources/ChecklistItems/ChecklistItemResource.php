@@ -67,6 +67,7 @@ class ChecklistItemResource extends Resource
                     ->helperText('Kosong = semua cawangan.')
                     ->columnSpanFull(),
                 Toggle::make('is_active')->label('Aktif')->default(true),
+                Toggle::make('allows_photo')->label('Boleh muat naik gambar')->default(false),
             ]);
     }
 
@@ -79,6 +80,7 @@ class ChecklistItemResource extends Resource
                 TextColumn::make('title')->label('Tugasan')->searchable()->wrap(),
                 TextColumn::make('due_time')->label('Sebelum')->formatStateUsing(fn ($state): string => $state ? substr((string) $state, 0, 5) : '-'),
                 TextColumn::make('store_codes')->label('Cawangan')->badge()->placeholder('Semua'),
+                IconColumn::make('allows_photo')->label('Gambar')->boolean(),
                 IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])
             ->filters([

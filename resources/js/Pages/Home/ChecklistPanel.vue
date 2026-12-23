@@ -1,33 +1,25 @@
 <script setup lang="ts">
-import { Deferred, router, usePage } from '@inertiajs/vue3';
-import { Check, ClipboardCheck } from '@lucide/vue';
-import { Motion } from 'motion-v';
+import { Deferred, useForm, usePage } from '@inertiajs/vue3';
+import { ClipboardCheck } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import BlurFade from '@/components/inspira/BlurFade.vue';
 import ConfettiBurst from '@/components/inspira/ConfettiBurst.vue';
 import NumberTicker from '@/components/inspira/NumberTicker.vue';
 import SpotlightCard from '@/components/inspira/SpotlightCard.vue';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useHomeModules } from '@/lib/homeModules';
+import ChecklistRow from './ChecklistRow.vue';
+import type { ChecklistItem } from './types';
 
-// Daily Checklist cawangan (rujuk App\Support\HomeSummary\ChecklistFeed): satu senarai bagi CAWANGAN, ditanda siap
-// hari ini (waktu Malaysia), tiada bukti gambar. Tertunggak = belum siap selepas waktu "sebelum".
-interface ChecklistItem {
-    id: number;
-    title: string;
-    description: string | null;
-    due: string | null;
-    done: boolean;
-    done_at: string | null;
-    done_by: string | null;
-    overdue: boolean;
-}
-
+// Semakan pagi cawangan (rujuk App\Support\HomeSummary\ChecklistFeed): satu senarai bagi CAWANGAN utk hari ini
+// (waktu Malaysia). Setiap item ditanda OK / ada isu (rujuk ChecklistRow). Tertunggak = belum disemak selepas "sebelum".
 interface Checklist {
     date: string;
     total: number;
     done: number;
     overdue: number;
+    issues: number;
     items: ChecklistItem[];
 }
 
@@ -36,8 +28,28 @@ const { has, orderStyle } = useHomeModules();
 const hasBranch = computed(() => has('checklist'));
 const data = computed(() => page.props.checklist ?? null);
 const pct = computed(() => (data.value && data.value.total > 0 ? Math.round((data.value.done / data.value.total) * 100) : 0));
-const busy = ref<number | null>(null);
 const celebrate = ref(false);
+
+// Item yang dipilih melalui kotak tanda - BELUM disimpan sehingga butang Simpan ditekan.
+const selected = ref<number[]>([]);
+const pendingIds = computed(() => data.value?.items.filter((item) => !item.done).map((item) => item.id) ?? []);
+const selectedIds = computed(() => selected.value.filter((id) => pendingIds.value.includes(id)));
+const allSelected = computed(() => pendingIds.value.length > 0 && selectedIds.value.length === pendingIds.value.length);
+const bulk = useForm<{ items: number[] }>({ items: [] });
+
+function select(id: number, value: boolean): void {
+    selected.value = value ? [...selected.value.filter((other) => other !== id), id] : selected.value.filter((other) => other !== id);
+}
+
+function saveSelected(): void {
+    bulk.items = selectedIds.value;
+    bulk.post('/checklist', {
+        only: ['checklist', 'flash', 'errors'],
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => (selected.value = []),
+    });
+}
 
 // Letusan confetti sekali bila item terakhir ditanda (bukan semasa muat halaman dgn semua sudah siap).
 watch(
@@ -49,23 +61,6 @@ watch(
         }
     },
 );
-
-function toggle(item: ChecklistItem): void {
-    router.post(
-        '/checklist/' + item.id,
-        { done: !item.done },
-        {
-            only: ['checklist', 'flash'],
-            preserveScroll: true,
-            onStart: () => {
-                busy.value = item.id;
-            },
-            onFinish: () => {
-                busy.value = null;
-            },
-        },
-    );
-}
 </script>
 
 <template>
@@ -82,7 +77,7 @@ function toggle(item: ChecklistItem): void {
                 <BlurFade class="flex items-center gap-3">
                     <h2 class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-[var(--h-muted)]">
                         <ClipboardCheck class="size-3.5 text-[var(--h-gold)]" />
-                        Daily Checklist
+                        Checklist Harian
                     </h2>
                     <span class="rounded-full bg-[var(--h-gold2)]/25 px-2 py-0.5 text-[10px] font-medium text-[var(--h-gold)]">Hari ini · {{ data.date }}</span>
                     <span
@@ -91,6 +86,9 @@ function toggle(item: ChecklistItem): void {
                     >
                         {{ data.overdue }} tertunggak
                     </span>
+                    <span v-if="data.issues > 0" class="rounded-full bg-[var(--h-bad)]/20 px-2 py-0.5 text-[10px] font-medium text-[var(--h-bad)]">
+                        {{ data.issues }} isu
+                    </span>
                     <span class="h-px flex-1 bg-[var(--h-line)]" />
                     <span class="text-xs text-[var(--h-muted)]"><NumberTicker :value="String(data.done)" :duration="500" /> / {{ data.total }}</span>
                 </BlurFade>
@@ -98,7 +96,7 @@ function toggle(item: ChecklistItem): void {
                 <BlurFade :delay="0.05">
                     <SpotlightCard class="flex flex-col gap-3 rounded-lg border border-[var(--h-line)] bg-[var(--h-panel)] p-5">
                         <ConfettiBurst :active="celebrate" />
-                        <p v-if="data.done === data.total" class="text-sm font-medium text-[var(--h-good)]">Semua tugasan hari ini siap. Syabas!</p>
+                        <p v-if="data.done === data.total" class="text-sm font-medium text-[var(--h-good)]">Semua semakan hari ini siap. Syabas!</p>
                         <div class="h-1.5 overflow-hidden rounded-full bg-[var(--h-line)]">
                             <div
                                 class="h-full rounded-full transition-[width] duration-700 ease-out"
@@ -108,34 +106,33 @@ function toggle(item: ChecklistItem): void {
                         </div>
 
                         <ul class="flex flex-col divide-y divide-[var(--h-line)]">
-                            <li v-for="item in data.items" :key="item.id">
-                                <button
-                                    type="button"
-                                    :disabled="busy === item.id"
-                                    :aria-pressed="item.done"
-                                    class="flex w-full items-center gap-3 py-2.5 text-left transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--h-gold)] disabled:opacity-60"
-                                    @click="toggle(item)"
-                                >
-                                    <span
-                                        class="flex size-5 shrink-0 items-center justify-center rounded border"
-                                        :class="item.done ? 'border-[var(--h-good)] bg-[var(--h-good)]/20 text-[var(--h-good)]' : item.overdue ? 'border-[var(--h-bad)]' : 'border-[var(--h-faint)]'"
-                                    >
-                                        <Motion v-if="item.done" :initial="{ scale: 0, rotate: -45 }" :animate="{ scale: 1, rotate: 0 }" :transition="{ type: 'spring', stiffness: 500, damping: 18 }">
-                                            <Check class="size-3.5" />
-                                        </Motion>
-                                    </span>
-                                    <span class="min-w-0 flex-1">
-                                        <span class="block text-sm" :class="item.done ? 'text-[var(--h-muted)] line-through' : ''">{{ item.title }}</span>
-                                        <span v-if="item.description" class="block text-xs text-[var(--h-muted)]">{{ item.description }}</span>
-                                    </span>
-                                    <span class="shrink-0 text-right text-xs">
-                                        <span v-if="item.done" class="text-[var(--h-good)]">{{ item.done_at }} · {{ item.done_by }}</span>
-                                        <span v-else-if="item.overdue" class="text-[var(--h-bad)]">Tertunggak · sebelum {{ item.due }}</span>
-                                        <span v-else-if="item.due" class="text-[var(--h-muted)]">Sebelum {{ item.due }}</span>
-                                    </span>
-                                </button>
-                            </li>
+                            <ChecklistRow
+                                v-for="item in data.items"
+                                :key="item.id"
+                                :item="item"
+                                :selected="selectedIds.includes(item.id)"
+                                @select="select(item.id, $event)"
+                            />
                         </ul>
+
+                        <div v-if="pendingIds.length > 0" class="flex items-center justify-between gap-3 border-t border-[var(--h-line)] pt-3 text-xs">
+                            <label class="flex cursor-pointer items-center gap-2 text-[var(--h-muted)]">
+                                <Checkbox
+                                    :model-value="allSelected ? true : selectedIds.length > 0 ? 'indeterminate' : false"
+                                    aria-label="Pilih semua item yang belum disemak"
+                                    @update:model-value="selected = allSelected ? [] : [...pendingIds]"
+                                />
+                                Pilih semua
+                            </label>
+                            <button
+                                type="button"
+                                class="rounded-full bg-[var(--h-gold2)] px-4 py-1.5 font-medium text-black disabled:cursor-default disabled:opacity-40"
+                                :disabled="selectedIds.length === 0 || bulk.processing"
+                                @click="saveSelected"
+                            >
+                                {{ bulk.processing ? 'Menyimpan…' : selectedIds.length > 0 ? `Simpan ${selectedIds.length} sebagai OK` : 'Simpan' }}
+                            </button>
+                        </div>
                     </SpotlightCard>
                 </BlurFade>
             </template>

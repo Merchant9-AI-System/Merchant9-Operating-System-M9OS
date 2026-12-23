@@ -57,6 +57,10 @@ interface ClosingWac {
     available: boolean;
     stock_as_of?: string | null;
     max_total?: number;
+    used_gold?: {
+        available: boolean;
+        report: { month: string; gross: number; net: number; exported_at: string; exported_by: string; stale: boolean } | null;
+    };
     limit_history?: { old: number | null; new: number; remark: string; by: string | null; at: string }[];
     views?: { own: View; all: View };
     holders?: { holder: string; all: HolderFigures; own: HolderFigures }[];
@@ -203,8 +207,8 @@ const POOL_SERIES = [
                 <div class="flex flex-col gap-4 rounded-lg border border-[var(--h-line)] p-5">
                     <Skeleton class="h-10 w-64 bg-[var(--h-line)]" />
                     <Skeleton class="h-3 w-full bg-[var(--h-line)]" />
-                    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        <Skeleton v-for="n in 4" :key="n" class="h-16 bg-[var(--h-line)]" />
+                    <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                        <Skeleton v-for="n in 5" :key="n" class="h-16 bg-[var(--h-line)]" />
                     </div>
                 </div>
             </template>
@@ -264,8 +268,8 @@ const POOL_SERIES = [
                             </div>
                         </div>
 
-                        <!-- Empat kad: berat, harga purata, WAC, Non-Weight -->
-                        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        <!-- Lima kad: berat, harga purata, WAC, Non-Weight, WAC + Non-Weight (= Total closing) -->
+                        <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
                             <div class="flex flex-col gap-0.5 rounded-md bg-[var(--h-fill)] p-3">
                                 <span class="text-[11px] text-[var(--h-muted)]">Berat stok</span>
                                 <span class="text-lg font-medium tabular-nums text-[var(--h-fg)]">{{ grams(current.weight) }} g</span>
@@ -286,6 +290,37 @@ const POOL_SERIES = [
                                 <span class="text-lg font-medium tabular-nums text-[var(--h-fg)]" :title="rm(current.non_weight)">{{ million(current.non_weight) }}</span>
                                 <span class="text-[11px] text-[var(--h-faint)]">C9, PCG, SILBAR</span>
                             </div>
+                            <div class="col-span-2 flex flex-col gap-0.5 rounded-md border border-[var(--h-gold2)]/40 bg-[var(--h-fill)] p-3 lg:col-span-1">
+                                <span class="text-[11px] text-[var(--h-muted)]">WAC + Non-weight</span>
+                                <span class="text-lg font-medium tabular-nums text-[var(--h-fg)]" :title="rm(current.total_closing)">{{ million(current.total_closing) }}</span>
+                                <span class="text-[11px] text-[var(--h-faint)]">Total closing</span>
+                            </div>
+                        </div>
+
+                        <!-- Used gold: angka Daily Report terakhir dari m9Ecom; maklumat sahaja, tidak masuk Total closing / WAC -->
+                        <div v-if="data.used_gold" class="flex flex-col gap-1.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h3 class="text-xs font-medium text-[var(--h-muted)]">Used gold available <span class="font-normal text-[var(--h-faint)]">(tidak termasuk dalam Total closing)</span></h3>
+                                <span v-if="data.used_gold.report?.stale" :class="cn(BADGE, 'bg-[var(--h-warn)]/20 text-[var(--h-warn)]')">Laporan lebih sehari</span>
+                            </div>
+                            <template v-if="data.used_gold.report">
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div class="flex flex-col gap-0.5 rounded-md bg-[var(--h-fill)] p-3">
+                                        <span class="text-[11px] text-[var(--h-muted)]">Gross</span>
+                                        <span class="text-lg font-medium tabular-nums text-[var(--h-fg)]">{{ grams2(data.used_gold.report.gross) }} g</span>
+                                        <span class="text-[11px] text-[var(--h-faint)]">berat, selepas tolak KIV</span>
+                                    </div>
+                                    <div class="flex flex-col gap-0.5 rounded-md bg-[var(--h-fill)] p-3">
+                                        <span class="text-[11px] text-[var(--h-muted)]">Net</span>
+                                        <span class="text-lg font-medium tabular-nums text-[var(--h-fg)]">{{ grams2(data.used_gold.report.net) }} g</span>
+                                        <span class="text-[11px] text-[var(--h-faint)]">berat tulen, selepas tolak KIV</span>
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-[var(--h-faint)]">Daily Report {{ data.used_gold.report.exported_at }} oleh {{ data.used_gold.report.exported_by }}.</p>
+                            </template>
+                            <p v-else class="rounded-md bg-[var(--h-fill)] p-3 text-xs text-[var(--h-muted)]">
+                                {{ data.used_gold.available ? 'Belum ada laporan. Eksport Daily Report di m9Ecom untuk memaparkannya.' : 'Data used gold tidak tersedia sekarang.' }}
+                            </p>
                         </div>
 
                         <!-- Tindakan: berapa gram untuk mencapai had, dan beza vs kos buku -->

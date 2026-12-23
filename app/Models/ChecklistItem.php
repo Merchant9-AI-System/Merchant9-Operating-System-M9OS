@@ -22,7 +22,7 @@ class ChecklistItem extends Model
 
     protected function casts(): array
     {
-        return ['store_codes' => 'array', 'is_active' => 'boolean', 'sort_order' => 'integer'];
+        return ['store_codes' => 'array', 'is_active' => 'boolean', 'allows_photo' => 'boolean', 'sort_order' => 'integer'];
     }
 
     /** @return HasMany<ChecklistCompletion, $this> */

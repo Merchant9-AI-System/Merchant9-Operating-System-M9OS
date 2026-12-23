@@ -20,6 +20,7 @@ class ChecklistItemFactory extends Factory
             'description' => null,
             'due_time' => null,
             'store_codes' => null,
+            'allows_photo' => false,
             'sort_order' => 0,
             'is_active' => true,
         ];

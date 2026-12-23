@@ -5,6 +5,7 @@ namespace App\Support\HomeSummary;
 use App\Models\WacLimitRevision;
 use App\Support\BoPurchase;
 use App\Support\ClosingStockSummary;
+use App\Support\UsedGoldDailyReportProvider;
 use App\Support\WacEstimate;
 use Closure;
 use Illuminate\Support\Carbon;
@@ -29,7 +30,10 @@ class ClosingWacFeed
     public function get(): array
     {
         try {
-            return Cache::remember(self::CACHE_KEY, self::CACHE_SECONDS, fn () => $this->build());
+            $data = Cache::remember(self::CACHE_KEY, self::CACHE_SECONDS, fn () => $this->build());
+
+            // Di luar cache seksyen: kegagalan API used gold tak patut tersimpan bersama angka stok.
+            return $data + ['used_gold' => UsedGoldDailyReportProvider::latest()];
         } catch (Throwable $e) {
             report($e);
 

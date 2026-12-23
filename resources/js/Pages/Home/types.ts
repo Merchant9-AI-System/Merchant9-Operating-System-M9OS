@@ -61,3 +61,18 @@ export function sourceLabel(row: OverviewRow): string {
 
     return 'Perlu order baharu';
 }
+
+export interface ChecklistItem {
+    id: number;
+    title: string;
+    description: string | null;
+    due: string | null;
+    done: boolean;
+    done_at: string | null;
+    done_by: string | null;
+    overdue: boolean;
+    allows_photo: boolean;
+    status: 'ok' | 'issue' | null;
+    remark: string | null;
+    photos: string[];
+}
